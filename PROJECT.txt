@@ -1,0 +1,28 @@
+﻿This is a project to design a Web-page-display based optical ray tracer.
+
+The ray tracer will consist of:
+    • A source of parallel horizontal rays emanating from display left. These rays will represent light rays, but wil be represented by colored horizontal lines.
+    • A two-surface optical lens at display center that uses the results of a Snell’s Law calculation to determine the light rays’ change in direction.
+    • The shape of the lens will be given by two user-provided equations, one for the lens left surface, one for the right surface.
+    • The lens will employ a user-provided index of refraction that will govern the results of the Snell’s law calculation.
+    • A target at the right of the display will record and list where the light rays arrived.
+
+Please design this project using Python and individual project description files based on Sqlite3, and make the Web page a user interface to allow data entries and display, but keep the core functionality in Python. Place the Python scripts in a subdirectory named "python_source".
+
+The lens model should have a solid rectangular center, and the mathematically modeled surfaces should be the left and right vertical sides of the rectangle. This arrangement allows for negatively curved surfaces, as with concave lenses, as well as positively curved surfaces, as with convex lenses. The width of the central rectangle should be specifiable by the user, through an entry in the user interface.
+
+The top and bottom x and y coordinates of a lens surface should match up with the top and bottom x and y coordinate corners of the central rectangle’s top and bottom horizontal lines.
+
+Please rescale the display space for the user’s convenience. Make the horizontal scale extend between -1 (left) 1nd 1 (right), with the lens rectangle at zero. Make the vertical scale extend between -1 (bottom and 1 (top), this may already be true.
+
+The user-entered equations should be scaled to these user-space coordinate numbers. The rectangle within the lens should be scaled in this same way. The true display coordinates should only be provided to the graphics rendering functions.
+
+Use this simple, efficient Python linear interpolation function to create these coordinate transformations:
+
+def ntrp(x,xa,xb,ya,yb): return (x-xa) * (yb-ya) / (xb-xa) + ya
+
+The equations that define the lens surface curvatures should provide an x result, a value along the horizontal axis, for a provided y argument, a vertical position. An example would be x = c + m * y**2, where c is an offset along the x axis, and m would be a magnitude of the curvature created by squaring Y. The vertical center of the display should be the y = 0 point, with the bottom of the display being a negative Y value and the top of the display being a positive y value.
+
+In the display, the user interface should extend to the full width and height of the browser display, with the controls at the left and bottom of fixed size and the display area at the upper right expanding to take up the remaining space.
+
+Multiple lenses. The user interface should accommodate multiple lenses -- up to 8 -- with enabling checkboxes, independent equations, and positions and rectangle dimensions in the display. When a checkbox is not enabled, the settings dialog is collapsed. Once the checkbox is enabled, the settings are expanded within a vertical scroll window at the left of the display. A rendering always takes into account all enabled lenses.

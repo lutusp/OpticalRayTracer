@@ -1,0 +1,2198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Optical Ray Tracer</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🫧</text></svg>">
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        html, body {
+            width: 100%; height: 100%; overflow: hidden;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #1a1a2e; color: #e0e0e0;
+        }
+
+        /* Grid checkbox */
+        .grid-toggle {
+            display: flex; align-items: center; gap: 6px; margin-top: 10px;
+            font-size: 0.85rem; color: #a0c4ff;
+        }
+        .grid-toggle input { width: 16px; height: 16px; cursor: pointer; }
+
+        /* === Main layout: sidebar left, canvas right === */
+        .app-layout {
+            display: flex; width: 100%; height: 100vh;
+        }
+
+        /* Sidebar: fixed width, scrollable */
+        .sidebar {
+            flex: 0 0 340px; width: 340px;
+            background: #16213e; border-right: 1px solid #0f3460;
+            display: flex; flex-direction: column; overflow: hidden;
+        }
+        .sidebar > .ray-controls-box {
+            flex-shrink: 0;
+        }
+        .sidebar-header {
+            padding: 12px 16px; border-bottom: 1px solid #0f3460;
+            font-size: 1.1rem; font-weight: 700; color: #00d4ff;
+            flex-shrink: 0;
+        }
+        .sidebar-content {
+            flex: 1; overflow-y: auto; overflow-x: visible; padding: 12px 2px 12px 16px;
+        }
+        .sidebar-content::-webkit-scrollbar { width: 15px; }
+        .sidebar-content::-webkit-scrollbar-thumb { background: #1a4a8a; border-radius: 5px; border: 2px solid #0f3460; }
+        .sidebar-content::-webkit-scrollbar-track { background: #0f3460; }
+
+        /* Canvas area: fills remaining space */
+        .canvas-area {
+            flex: 1; display: flex; flex-direction: column;
+            min-width: 0; overflow: hidden;
+        }
+        .canvas-wrapper {
+            flex: 1; position: relative; overflow: hidden;
+        }
+        canvas {
+            background: #0a0a1a; display: block;
+            width: 100%; height: 100%;
+        }
+
+        /* Target table: fixed height at bottom */
+        .target-panel {
+            flex: 0 0 200px; min-height: 150px;
+            border-top: 1px solid #0f3460;
+            display: flex; flex-direction: column;
+            background: #16213e;
+        }
+        .target-tabs {
+            display: flex; border-bottom: 1px solid #0f3460;
+            overflow-x: auto; flex-shrink: 0;
+        }
+        .target-tab {
+            padding: 8px 16px; cursor: pointer; font-size: 0.85rem;
+            color: #a0c4ff; border-bottom: 2px solid transparent;
+            white-space: nowrap;
+        }
+        .target-tab.active {
+            color: #00d4ff; border-bottom-color: #00d4ff;
+            background: #1a2a4e;
+        }
+        .target-header-row {
+            display: flex; justify-content: flex-end;
+            padding: 4px 12px; flex-shrink: 0;
+        }
+        .target-copy-btn {
+            background: #0f3460; color: #e0e0e0;
+            border: 1px solid #1a4a8a; border-radius: 4px;
+            padding: 3px 12px; font-size: 0.8rem; cursor: pointer;
+            transition: background 0.15s;
+        }
+        .target-copy-btn:hover {
+            background: #1a4a8a;
+        }
+        .target-tab:hover { background: #1a2a4e; }
+        .target-body-wrap {
+            flex: 1; overflow-y: auto;
+        }
+        .target-body-wrap table {
+            width: 100%; border-collapse: collapse; font-size: 0.85rem;
+        }
+        .target-body-wrap th {
+            position: sticky; top: 0; z-index: 1;
+            text-align: left; color: #a0c4ff;
+            background: #16213e; border-bottom: 1px solid #0f3460;
+            padding: 4px 8px;
+        }
+        .target-body-wrap td {
+            padding: 3px 8px; border-bottom: 1px solid #0f346022;
+        }
+
+        /* === Form elements === */
+        label {
+            display: block; font-size: 0.8rem; color: #a0c4ff;
+            margin-bottom: 3px; margin-top: 8px;
+        }
+        .hint-row label {
+            display: inline; margin-top: 0; margin-bottom: 0;
+            flex-shrink: 0;
+        }
+        .hint-row input {
+            margin-top: 0; margin-bottom: 0;
+        }
+        input[type="text"], input[type="number"] {
+            width: 100%; padding: 6px 8px;
+            border: 1px solid #0f3460; border-radius: 4px;
+            background: #1a1a2e; color: #e0e0e0; font-size: 0.85rem;
+        }
+        input:focus, select:focus { outline: none; border-color: #00d4ff; }
+        .example-hint { font-size: 0.7rem; color: #888; margin-top: 2px; }
+
+        /* Lens section */
+        .lens-section {
+            border: 1px solid #0f3460; border-radius: 6px;
+            margin-bottom: 8px;
+            position: relative;
+            z-index: 1;
+        }
+        .lens-actions input[type="text"] {
+            flex: 1; min-width: 0;
+        }
+        .lens-header input[type="text"] {
+            background: #1a1a2e; color: #e0e0e0; border: 1px solid #0f3460; border-radius: 4px;
+            padding: 3px 6px; font-size: 0.85rem;
+        }
+        .lens-header input[type="text"]:focus {
+            border-color: #00d4ff;
+        }
+
+        .lens-header {
+            display: flex; align-items: center; gap: 8px;
+            padding: 8px 10px; background: #1a2a4e; cursor: pointer;
+            user-select: none;
+        }
+        .lens-header input[type="checkbox"] {
+            width: 16px; height: 16px; cursor: pointer;
+        }
+        .lens-header .lens-label {
+            font-size: 0.9rem; font-weight: 600; color: #e0e0e0;
+            flex: 1;
+        }
+        .lens-header .toggle-arrow {
+            font-size: 0.7rem; color: #888; transition: transform 0.15s;
+        }
+        .lens-header .toggle-arrow.expanded { transform: rotate(90deg); }
+        .lens-body {
+            padding: 8px 10px; display: none;
+            background: #16213e;
+        }
+        .lens-body.open { display: block; }
+
+        /* Field row */
+        .field-row {
+            display: flex; gap: 8px;
+        }
+        .field-row > div { flex: 1; }
+        .field-row > label {
+            flex-shrink: 0;
+        }
+        .field-row > input,
+        .field-row > .hint-row > input {
+            text-align: right;
+            flex: 1;
+            min-width: 0;
+        }
+        .eq-hint {
+            display: inline-block; font-size: 0.75rem; margin-left: 4px;
+        }
+
+        /* Equation dialog */
+        .eq-dialog-overlay {
+            display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.6); z-index: 10000;
+            justify-content: center; align-items: center;
+        }
+        .eq-dialog-overlay.open { display: flex; }
+        .eq-dialog {
+            background: #16213e; border: 1px solid #0f3460; border-radius: 8px;
+            padding: 20px 24px; min-width: 400px; max-width: 600px;
+        }
+        .eq-dialog h3 { color: #00d4ff; font-size: 1rem; margin-bottom: 10px; }
+        .eq-dialog textarea {
+            width: 100%; height: 80px; background: #1a1a2e; color: #e0e0e0;
+            border: 1px solid #0f3460; border-radius: 4px; padding: 8px;
+            font-family: monospace; font-size: 0.9rem; resize: vertical;
+        }
+        .eq-dialog .dialog-hint {
+            font-size: 0.75rem; color: #888; margin: 6px 0 10px;
+        }
+        .eq-dialog .dialog-btns {
+            display: flex; gap: 8px; justify-content: flex-end;
+        }
+
+        /* Buttons */
+        .btn-row {
+            display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap;
+        }
+        button {
+            padding: 6px 14px; border: none; border-radius: 4px;
+            cursor: pointer; font-size: 0.85rem; font-weight: 600;
+        }
+        .btn-primary { background: #00d4ff; color: #0a0a1a; }
+        .btn-primary:hover { background: #00b8d9; }
+        .btn-secondary { background: #0f3460; color: #e0e0e0; }
+        .btn-secondary:hover { background: #1a4a8a; }
+        .btn-danger { background: #e74c3c; color: white; }
+        .btn-danger:hover { background: #c0392b; }
+        .btn-small { padding: 3px 8px; font-size: 0.75rem; }
+        .btn-reset { background: #e67e22; color: white; }
+        .btn-reset:hover { background: #d35400; }
+        .btn-add {
+            width: 100%; margin-top: 8px; background: #0f3460;
+            color: #a0c4ff; border: 1px dashed #0f3460;
+        }
+        .btn-add:hover { background: #1a4a8a; border-color: #00d4ff; }
+
+        /* Hover tooltip hints on inputs */
+        .hint-row {
+            position: relative; display: flex; align-items: center;
+            gap: 6px; margin-top: 6px;
+        }
+        .hint-row label {
+            flex: 0 0 auto; min-width: 0;
+            margin-top: 0; white-space: nowrap;
+        }
+        .hint-row input {
+            flex: 1 1 auto; min-width: 0;
+        }
+        .hint-icon {
+            display: inline-block; width: 14px; height: 14px;
+            line-height: 14px; text-align: center;
+            font-size: 11px; border-radius: 50%;
+            border: 1px solid #555; margin-left: 4px;
+            vertical-align: middle; opacity: 0.5;
+            transition: opacity 0.15s;
+        }
+        .hint-row:hover .hint-icon { opacity: 1; }
+        .hint-text {
+            display: none; position: absolute;
+            top: 100%; left: 0; margin-top: 4px;
+            min-width: 180px; max-width: 240px;
+            padding: 4px 8px;
+            background: #0f3460; color: #c0d8ff;
+            border-radius: 4px; font-size: 0.75rem;
+            line-height: 1.3;
+            z-index: 9999;
+            pointer-events: none;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+        }
+        .hint-row:hover .hint-text { display: block; }
+
+        /* Session list */
+        .session-box {
+            margin-bottom: 8px;
+            background: #2a2218; border: 1px solid #5a4a20; border-radius: 6px;
+            overflow: hidden;
+        }
+        .session-box-header {
+            display: flex; align-items: center; gap: 6px;
+            padding: 8px 10px; cursor: pointer; user-select: none;
+            border-bottom: 1px solid #5a4a20;
+        }
+        .session-box-header h3 { color: #ffb347; font-size: 0.85rem; margin: 0; flex: 1; }
+        .session-box-arrow { font-size: 0.7rem; color: #888; }
+        .session-box-arrow.expanded { transform: rotate(90deg); }
+        .session-box-body { }
+        .session-box-body.collapsed { display: none; }
+        .session-scroll { max-height: 180px; overflow-y: auto; padding: 8px 10px; }
+        .session-list {
+            margin-bottom: 0;
+            background: transparent; border: none; border-radius: 0;
+            padding: 0;
+        }
+        .session-list h3 { display: none; }
+        .session-item {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 5px 8px; background: #1e1a14; border-radius: 4px;
+            margin-bottom: 3px; font-size: 0.8rem;
+        }
+        .session-item .name { color: #e0e0e0; flex: 1; cursor: pointer; }
+        .session-item .actions { display: flex; gap: 3px; }
+
+        /* Ray controls box */
+        .ray-controls-box {
+            margin-bottom: 8px;
+            background: #182a22; border: 1px solid #205a4a; border-radius: 6px;
+            padding: 0 10px 8px 10px;
+            overflow: visible;
+        }
+        .ray-controls-box .box-title {
+            font-weight: 600; color: #2ecc71; font-size: 0.9rem; margin: 0;
+        }
+        .ray-controls-body {
+        }
+        .ray-controls-body.collapsed {
+            display: none;
+        }
+
+        /* Action buttons box */
+        .action-box {
+            margin-bottom: 8px;
+            background: #1e1a2e; border: 1px solid #3a2a5a; border-radius: 6px;
+            padding: 8px 10px;
+        }
+        .action-box .box-title {
+            font-weight: 600; color: #bb88ee; font-size: 0.9rem; margin-bottom: 8px;
+        }
+
+        #status {
+            margin-top: 8px; padding: 6px; border-radius: 4px;
+            font-size: 0.8rem; display: none;
+        }
+        #status.error { display: block; background: #c0392b33; color: #e74c3c; }
+        #status.success { display: block; background: #27ae6033; color: #2ecc71; }
+
+        /* Context menus */
+        .context-menu {
+            position: fixed; z-index: 99999;
+            background: #16213e; border: 1px solid #0f3460; border-radius: 6px;
+            min-width: 160px; padding: 4px 0;
+            box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+        }
+        .context-menu-item {
+            padding: 8px 16px; cursor: pointer; font-size: 0.85rem; color: #e0e0e0;
+            display: flex; align-items: center; gap: 8px;
+        }
+        .context-menu-item:hover { background: #1a4a8a; }
+        .context-menu-item.danger { color: #e74c3c; }
+        .context-menu-separator {
+            height: 1px; background: #0f3460; margin: 4px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="app-layout">
+        <!-- === SIDEBAR === -->
+        <div class="sidebar">
+            <div class="sidebar-header">Optical Ray Tracer</div>
+
+            <div class="sidebar-content">
+                <!-- Session management -->
+                <div class="session-box">
+                    <div class="session-box-header" id="session-box-header">
+                        <h3>Saved Sessions</h3>
+                        <span class="toggle-arrow session-box-arrow expanded" id="session-box-arrow">►</span>
+                    </div>
+                    <div class="session-box-body" id="session-box-body">
+                        <div class="session-scroll">
+                            <label for="session-name">Session Name</label>
+                            <input type="text" id="session-name" placeholder="My session">
+                            <div class="btn-row">
+                                <button class="btn-secondary" id="btn-save">Save</button>
+                            </div>
+                            <div id="session-list"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Ray Controls — here so sessions appear first -->
+                <div class="ray-controls-box">
+                    <div class="ray-controls-header" id="ray-controls-header" style="cursor:pointer; user-select:none; display:flex; align-items:center; gap:6px; padding:6px 0;">
+                        <div class="box-title" style="flex:1; margin:0;">Ray/Target Controls</div>
+                        <span class="rc-arrow toggle-arrow" id="rc-arrow">▼</span>
+                    </div>
+
+                    <div class="ray-controls-body collapsed" id="ray-controls-body">
+                        <div class="field-row">
+                            <label for="ray-count">Num Rays</label>
+                            <input type="number" id="ray-count" value="20" min="1" max="200" step="1">
+                        </div>
+
+                        <div class="field-row">
+                            <label for="ray-center-y">Ray Y Center</label>
+                            <input type="number" id="ray-center-y" value="0.0" step="0.01" min="-1" max="1">
+                        </div>
+
+                        <div class="field-row">
+                            <label for="ray-height">Ray Total Height</label>
+                            <input type="number" id="ray-height" value="1.5" step="0.1" min="-16" max="16">
+                        </div>
+
+                        <div class="field-row">
+                            <label for="ray-angle">Ray Divergence</label>
+                            <input type="number" id="ray-angle" value="0.0" step="1" min="-180" max="180">
+                        </div>
+
+                        <div class="field-row">
+                            <label for="ray-tilt">Ray Tilt</label>
+                            <input type="number" id="ray-tilt" value="0.0" step="1" min="-180" max="180">
+                        </div>
+
+                        <div class="field-row">
+                            <label for="target-x">Target X Pos</label>
+                            <input type="text" id="target-x" value="1.9" inputmode="decimal" style="appearance: textfield; -moz-appearance: textfield;">
+                        </div>
+
+                        <!-- Grid toggle -->
+                        <div class="grid-toggle" style="margin-top:8px;">
+                            <input type="checkbox" id="show-grid" checked>
+                            <label for="show-grid" style="margin-top:0">Show background grid</label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Action buttons -->
+                <div class="action-box">
+                    <div class="box-title">Actions</div>
+
+                    <div class="btn-row">
+                        <button class="btn-primary" id="btn-run" style="flex:1">Run Trace <span style="opacity:0.6;font-size:0.75em">[R]</span></button>
+                    </div>
+                    <div id="status"></div>
+
+                    <div class="btn-row" style="margin-top:6px;">
+                        <button class="btn-reset" id="btn-reset-all">Reset All</button>
+                    </div>
+
+                    <div class="btn-row" style="margin-top:6px;">
+                        <button class="btn-add" id="btn-add-lens" style="width:100%">+ Add Lens</button>
+                    </div>
+                </div>
+
+                <!-- Lens sections -->
+                <div id="lens-container"></div>
+            </div>
+        </div>
+
+        <!-- === CANVAS + TARGET TABLE === -->
+        <div class="canvas-area">
+            <div class="canvas-wrapper">
+                <canvas id="canvas"></canvas>
+            </div>
+            <div class="target-panel">
+                <div class="target-tabs" id="target-tabs"></div>
+                <div class="target-header-row">
+                    <div class="target-copy-btn" id="btn-copy-table" title="Copy table data as CSV">📋 Copy</div>
+                </div>
+                <div class="target-body-wrap" id="target-body-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Entry Y</th>
+                                <th>Exit Y</th>
+                                <th>Target Y</th>
+                                <th>Deflection</th>
+                            </tr>
+                        </thead>
+                        <tbody id="target-body">
+                            <tr><td colspan="5" style="text-align:center;color:#888;">Run a trace to see results</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    // === DOM references ===
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const statusEl = document.getElementById('status');
+    const sessionListEl = document.getElementById('session-list');
+    const lensContainer = document.getElementById('lens-container');
+    const targetTabs = document.getElementById('target-tabs');
+    const targetBody = document.getElementById('target-body');
+    const targetBodyWrap = document.getElementById('target-body-wrap');
+
+    // === Canvas sizing ===
+    // Read canvas display dimensions directly (not internal resolution).
+    // These are the actual pixel dimensions the browser is drawing at.
+    function getCanvasDisplaySize() {
+        const rect = canvas.getBoundingClientRect();
+        return { w: Math.floor(rect.width), h: Math.floor(rect.height) };
+    }
+
+    function resizeCanvas() {
+        const { w, h } = getCanvasDisplaySize();
+        if (w > 0 && h > 0 && (canvas.width !== w || canvas.height !== h)) {
+            // Set internal resolution to match CSS display size
+            canvas.width = w;
+            canvas.height = h;
+            if (lastResult) render(lastResult);
+        }
+    }
+
+    // Use ResizeObserver to detect when canvas size changes
+    // (happens when browser resizes or window resolution changes)
+    if (typeof ResizeObserver !== 'undefined') {
+        const ro = new ResizeObserver(() => resizeCanvas());
+        ro.observe(canvas);
+        // Also observe the canvas parent
+        const parent = canvas.parentElement;
+        if (parent) ro.observe(parent);
+    } else {
+        window.addEventListener('resize', resizeCanvas);
+    }
+
+    // === localStorage keys ===
+    const STORAGE_KEY = 'raytracer_state';
+    const LAST_SESSION_KEY = 'raytracer_last_session';
+
+    // Default values
+    const DEFAULTS = {
+        rayCount: 20,
+        rayCenterY: 0.0,
+        rayHeight: 1.5,
+        targetX: 1.9,
+        rayAngle: 0.0,
+        rayTilt: 0.0,
+        showGrid: true,
+        lenses: [{
+            enabled: true,
+            x_offset: 0.0, y_offset: 0.0,
+            a_value: 0.5,
+            b_value: 0.5,
+            left_surface: '-A*sqrt(1-y*y)',
+            right_surface: 'B*sqrt(1-y*y)',
+            refractive_index: 1.5,
+            rect_width: 0.0,
+            rect_height: 1.5,
+            auto_align: true,
+            mirror_mode: false,
+            rotation_deg: 0.0,
+        }],
+    };
+
+    // === Lens state ===
+    let lensCount = 0;
+    const MAX_LENS = 8;
+    let lensConfigs = [];
+    let lastResult = null;
+    let activeTab = 'final';
+    let editingSessionName = null;
+    let hoveredLensIndex = -1;
+    // Input change scheduler: each input change schedules a trace 250 ms
+    // later. The timer is reset on each new input so only the final
+    // state triggers a render. An in-flight render is aborted before
+    // the new timer starts.
+    let tracePendingTimer = null;
+    const TRACE_SCHEDULE_MS = 250;
+    // Abort controller for the trace that is currently running (or queued
+    // to run). A new controller is created when the previous one completes
+    // or is aborted, so only the active signal is ever passed to fetch().
+    let traceAbortController = null;
+    // Flag to track whether a render is currently in-flight.
+    let traceIsRunning = false;
+
+    // === Ensure unique lens name by appending _NN suffix only on collision ===
+    function ensureUniqueName(name, excludeIndex) {
+        let trimmed = name.trim();
+        if (!trimmed) trimmed = 'Lens';
+
+        // Check if any other lens (except excluded) already has this exact name
+        let foundDuplicate = false;
+        let maxSuffix = 0;
+        lensConfigs.forEach((cfg, idx) => {
+            if (idx === excludeIndex) return;
+            if (cfg.name === trimmed) {
+                foundDuplicate = true;
+            }
+            // Find the highest suffix already used for this base name
+            const match = cfg.name.match(new RegExp('^' + escapedRegex(trimmed) + '_(\\d{1,2})$'));
+            if (match) {
+                const s = parseInt(match[1], 10);
+                if (s > maxSuffix) maxSuffix = s;
+            }
+        });
+
+        if (!foundDuplicate) {
+            return trimmed;
+        }
+        return trimmed + '_' + String(maxSuffix + 1).padStart(2, '0');
+    }
+
+    function escapedRegex(s) {
+        return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+
+    // === Lens UI rendering ===
+    function buildLensUI() {
+        lensContainer.innerHTML = '';
+        for (let i = 0; i < lensCount; i++) {
+            const cfg = lensConfigs[i] || {};
+            const section = document.createElement('div');
+            section.className = 'lens-section';
+            section.dataset.index = i;
+
+            const header = document.createElement('div');
+            header.className = 'lens-header';
+
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.checked = cfg.enabled !== false;
+            cb.dataset.idx = i;
+            cb.id = `lens-cb-${i}`;
+
+            // Name input (full width entry, not just a label)
+            const nameIn = document.createElement('input');
+            nameIn.type = 'text';
+            nameIn.value = cfg.name || '';
+            nameIn.placeholder = `Lens ${i + 1}`;
+            nameIn.dataset.idx = i;
+            nameIn.id = `lens-name-${i}`;
+            nameIn.style.flex = '1';
+            nameIn.style.minWidth = '0';
+            nameIn.style.margin = '0 6px';
+
+            const lbl = document.createElement('span');
+            lbl.className = 'lens-label';
+            lbl.textContent = `Lens ${i + 1}`;
+            lbl.id = `lens-name-label-${i}`;
+
+            const arrow = document.createElement('span');
+            arrow.className = 'toggle-arrow';
+            arrow.id = `arrow-${i}`;
+            arrow.textContent = '►';
+
+            header.appendChild(cb);
+            header.appendChild(nameIn);
+            header.appendChild(lbl);
+            header.appendChild(arrow);
+
+            // Action row: Mirror, Clone, Delete — placed below the header
+            const actionRow = document.createElement('div');
+            actionRow.className = 'lens-actions';
+            actionRow.style.cssText = 'display:flex; gap:6px; padding:4px 10px 6px 36px; flex-shrink:0;';
+
+            // Mirror checkbox
+            const mirrorCb = document.createElement('input');
+            mirrorCb.type = 'checkbox';
+            mirrorCb.checked = !!cfg.mirror_mode;
+            mirrorCb.dataset.idx = i;
+            mirrorCb.id = `lens-mirror-${i}`;
+            mirrorCb.title = 'Mirror mode: reflect rays like a mirror';
+            const mirrorLbl = document.createElement('span');
+            mirrorLbl.style.fontSize = '0.7rem';
+            mirrorLbl.style.color = '#a0c4ff';
+            mirrorLbl.style.cursor = 'pointer';
+            mirrorLbl.textContent = 'Mirror';
+            mirrorLbl.htmlFor = `lens-mirror-${i}`;
+
+            // Clone button
+            const cloneBtn = document.createElement('button');
+            cloneBtn.className = 'btn-secondary btn-small';
+            cloneBtn.textContent = 'Clone';
+            cloneBtn.style.padding = '2px 8px';
+            cloneBtn.style.fontSize = '0.7rem';
+            cloneBtn.dataset.idx = i;
+            cloneBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                cloneLens(parseInt(e.target.dataset.idx));
+            });
+
+            // Delete button (with confirmation)
+            const delBtn = document.createElement('button');
+            delBtn.className = 'btn-danger btn-small';
+            delBtn.textContent = 'Del';
+            delBtn.style.padding = '2px 8px';
+            delBtn.style.fontSize = '0.7rem';
+            delBtn.dataset.idx = i;
+            delBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const idx = parseInt(e.target.dataset.idx);
+                if (confirm('Delete this lens?')) {
+                    removeLens(idx);
+                }
+            });
+
+            actionRow.appendChild(mirrorLbl);
+            actionRow.appendChild(mirrorCb);
+            actionRow.appendChild(cloneBtn);
+            actionRow.appendChild(delBtn);
+
+            const body = document.createElement('div');
+            body.className = 'lens-body';
+            body.id = `lens-body-${i}`;
+
+            function addControl(labelText, inputEl) {
+                const row = document.createElement('div');
+                row.className = 'field-row';
+                const lbl = document.createElement('label');
+                lbl.textContent = labelText;
+                lbl.style.width = '140px';
+                lbl.style.flexShrink = '0';
+                row.appendChild(lbl);
+                row.appendChild(inputEl);
+                inputEl.style.flex = '1';
+                inputEl.style.textAlign = 'right';
+                body.appendChild(row);
+                // Format display for lens numeric inputs
+                const v = parseFloat(inputEl.value);
+                if (inputEl.type === 'number' && !isNaN(v)) {
+                    inputEl.dataset.display = parseFloat(v.toFixed(4)).toString();
+                }
+            }
+
+            function addHalfControl(labelText, inputEl) {
+                const row = document.createElement('div');
+                row.className = 'field-row';
+                const lbl = document.createElement('label');
+                lbl.textContent = labelText;
+                lbl.style.width = '140px';
+                row.appendChild(lbl);
+                row.appendChild(inputEl);
+                inputEl.style.width = '100px';
+                body.appendChild(row);
+                const v = parseFloat(inputEl.value);
+                if (inputEl.type === 'number' && !isNaN(v)) {
+                    inputEl.dataset.display = parseFloat(v.toFixed(4)).toString();
+                }
+            }
+
+            function addHalfControlWithHint(labelText, inputEl, hint) {
+                const row = document.createElement('div');
+                row.className = 'field-row';
+                row.style.maxWidth = '50%';
+                const lbl = document.createElement('label');
+                lbl.textContent = labelText;
+                lbl.style.width = '140px';
+                lbl.style.flexShrink = '0';
+                // Flyout hint icon
+                const hintIcon = document.createElement('span');
+                hintIcon.className = 'eq-hint';
+                hintIcon.textContent = ' ℹ';
+                hintIcon.title = 'Right-click to edit via full-screen dialog';
+                lbl.appendChild(hintIcon);
+                row.appendChild(lbl);
+                inputEl.style.width = '120px';
+                inputEl.style.flex = '0 0 auto';
+                row.appendChild(inputEl);
+                body.appendChild(row);
+                const v = parseFloat(inputEl.value);
+                if (inputEl.type === 'number' && !isNaN(v)) {
+                    inputEl.dataset.display = parseFloat(v.toFixed(4)).toString();
+                }
+            }
+
+            // X Offset
+            const xIn = document.createElement('input');
+            xIn.type = 'number'; xIn.step = '0.01'; xIn.value = cfg.x_offset || '0.0';
+            xIn.dataset.idx = i; xIn.id = `lens-xoff-${i}`;
+            addHalfControl('X Offset', xIn);
+
+            // Y Offset
+            const yIn = document.createElement('input');
+            yIn.type = 'number'; yIn.step = '0.01'; yIn.value = cfg.y_offset || '0.0';
+            yIn.min = '-1'; yIn.max = '1';
+            yIn.dataset.idx = i; yIn.id = `lens-yoff-${i}`;
+            addHalfControl('Y Offset', yIn);
+
+            // Refractive Index
+            const nIn = document.createElement('input');
+            nIn.type = 'number'; nIn.step = '0.01'; nIn.value = cfg.refractive_index || '1.5';
+            nIn.dataset.idx = i; nIn.id = `lens-n-${i}`;
+            addHalfControl('Refractive Index (n)', nIn);
+
+            // Width row: label, Auto checkbox, numeric input
+            const widthRow = document.createElement('div');
+            widthRow.className = 'field-row';
+
+            const widthLbl = document.createElement('label');
+            widthLbl.textContent = 'Width';
+            widthLbl.style.width = '50px';
+            widthLbl.style.flexShrink = '0';
+
+            const autoChk = document.createElement('input');
+            autoChk.type = 'checkbox';
+            autoChk.checked = cfg.auto_align !== false;
+            autoChk.dataset.idx = i;
+            autoChk.id = `lens-auto-${i}`;
+            autoChk.style.width = '16px';
+            autoChk.style.height = '16px';
+            autoChk.style.cursor = 'pointer';
+            autoChk.style.flexShrink = '0';
+
+            const autoLbl = document.createElement('label');
+            autoLbl.textContent = 'Auto';
+            autoLbl.style.fontSize = '0.8rem';
+            autoLbl.style.color = '#a0c4ff';
+            autoLbl.style.cursor = 'pointer';
+            autoLbl.htmlFor = `lens-auto-${i}`;
+            autoLbl.title = 'Automatically apply user-specified width';
+            autoLbl.style.flexShrink = '0';
+            autoLbl.style.marginLeft = '-4px';
+
+            const rwIn = document.createElement('input');
+            rwIn.type = 'number'; rwIn.step = '0.01'; rwIn.value = cfg.rect_width || '0.65';
+            rwIn.dataset.idx = i; rwIn.id = `lens-rw-${i}`;
+            rwIn.style.flex = '1';
+
+            widthRow.appendChild(widthLbl);
+            widthRow.appendChild(autoChk);
+            widthRow.appendChild(autoLbl);
+            widthRow.appendChild(rwIn);
+
+            body.appendChild(widthRow);
+            autoChk.addEventListener('change', () => { saveState(); scheduleTrace(); });
+
+            // Height
+            const rhIn = document.createElement('input');
+            rhIn.type = 'number'; rhIn.step = '0.01'; rhIn.value = cfg.rect_height || '1.5';
+            rhIn.min = '-16'; rhIn.max = '16';
+            rhIn.dataset.idx = i; rhIn.id = `lens-rh-${i}`;
+            addControl('Height', rhIn);
+
+            // Rotation
+            const rotIn = document.createElement('input');
+            rotIn.type = 'number'; rotIn.step = '1'; rotIn.value = cfg.rotation_deg ?? '0.0';
+            rotIn.min = '-90'; rotIn.max = '90';
+            rotIn.dataset.idx = i; rotIn.id = `lens-rot-${i}`;
+            addControl('Rotation (Z)', rotIn);
+
+            // A value
+            const aIn = document.createElement('input');
+            aIn.type = 'number'; aIn.step = '0.01'; aIn.value = cfg.a_value ?? '0.5';
+            // No min/max — A and B can exceed +-1 via mouse wheel
+            aIn.dataset.idx = i; aIn.id = `lens-a-${i}`;
+            addHalfControl('A Value', aIn);
+
+            // B value
+            const bIn = document.createElement('input');
+            bIn.type = 'number'; bIn.step = '0.01'; bIn.value = cfg.b_value ?? '0.5';
+            // No min/max — B can exceed +-1 via mouse wheel
+            bIn.dataset.idx = i; bIn.id = `lens-b-${i}`;
+            addHalfControl('B Value', bIn);
+
+            // Left Surface
+            const leftIn = document.createElement('input');
+            leftIn.type = 'text';
+            leftIn.value = cfg.left_surface || `-A*sqrt(1-y*y)`;
+            leftIn.dataset.idx = i; leftIn.id = `lens-left-${i}`;
+            leftIn.placeholder = 'e.g. -A*sqrt(1-y*y)';
+            const leftLbl = document.createElement('label');
+            leftLbl.textContent = 'Left Surface X';
+            leftLbl.style.width = '120px';
+            leftLbl.style.flexShrink = '0';
+            const leftRow = document.createElement('div');
+            leftRow.className = 'field-row';
+            leftRow.appendChild(leftLbl);
+            const leftHintRow = document.createElement('div');
+            leftHintRow.className = 'hint-row';
+            leftHintRow.appendChild(leftIn);
+            const leftHintSpan = document.createElement('span');
+            leftHintSpan.className = 'hint-text';
+            leftHintSpan.textContent = 'Right-click to edit via full-screen dialog';
+            leftHintRow.appendChild(leftHintSpan);
+            leftRow.appendChild(leftHintRow);
+            body.appendChild(leftRow);
+            leftRow.addEventListener('contextmenu', (e) => {
+                e.preventDefault();
+                showEquationDialog(`lens-left-${i}`, leftIn.value, (newVal) => {
+                    leftIn.value = newVal;
+                    saveState();
+                    scheduleTrace();
+                });
+            });
+
+            // Right Surface
+            const rightIn = document.createElement('input');
+            rightIn.type = 'text';
+            rightIn.value = cfg.right_surface || `B*sqrt(1-y*y)`;
+            rightIn.placeholder = 'e.g. B*sqrt(1-y*y)';
+            rightIn.dataset.idx = i; rightIn.id = `lens-right-${i}`;
+            const rightLbl = document.createElement('label');
+            rightLbl.textContent = 'Right Surface X';
+            rightLbl.style.width = '120px';
+            rightLbl.style.flexShrink = '0';
+            const rightRow = document.createElement('div');
+            rightRow.className = 'field-row';
+            rightRow.appendChild(rightLbl);
+            const rightHintRow = document.createElement('div');
+            rightHintRow.className = 'hint-row';
+            rightHintRow.appendChild(rightIn);
+            const rightHintSpan = document.createElement('span');
+            rightHintSpan.className = 'hint-text';
+            rightHintSpan.textContent = 'Right-click to edit via full-screen dialog';
+            rightHintRow.appendChild(rightHintSpan);
+            rightRow.appendChild(rightHintRow);
+            body.appendChild(rightRow);
+            rightRow.addEventListener('contextmenu', (e) => {
+                e.preventDefault();
+                showEquationDialog(`lens-right-${i}`, rightIn.value, (newVal) => {
+                    rightIn.value = newVal;
+                    saveState();
+                    scheduleTrace();
+                });
+            });
+
+            // A and B inputs only change the numeric values — they NEVER modify
+            // the surface equation text. The equations stay as-is with variable
+            // names. The backend substitutes A/B from these numeric values.
+
+            // Toggle: clicking the header toggles the roll-up state only.
+            // The checkbox (enabled/disabled) is independent.
+            header.addEventListener('click', (e) => {
+                if (e.target === cb || e.target === nameIn) return;
+                toggleLens(i);
+            });
+            cb.addEventListener('change', () => {
+                const cbEl = document.getElementById(`lens-cb-${i}`);
+                const nameEl = document.getElementById(`lens-name-${i}`);
+                const curName = nameEl ? nameEl.value : '';
+                for (const cfg of lensConfigs) {
+                    if (cfg.name === curName) {
+                        cfg.enabled = cbEl.checked;
+                        break;
+                    }
+                }
+                saveState();
+                scheduleTrace();
+            });
+
+            // Mirror checkbox
+            mirrorCb.addEventListener('change', () => {
+                const nameEl = document.getElementById(`lens-name-${i}`);
+                const curName = nameEl ? nameEl.value : '';
+                for (const cfg of lensConfigs) {
+                    if (cfg.name === curName) {
+                        cfg.mirror_mode = mirrorCb.checked;
+                        break;
+                    }
+                }
+                saveState();
+                scheduleTrace();
+            });
+
+            // Name input — enforce uniqueness and update config
+            nameIn.addEventListener('change', () => {
+                const oldName = nameIn.value.trim();
+                const uniqueName = ensureUniqueName(oldName, i);
+                nameIn.value = uniqueName;
+                for (const cfg of lensConfigs) {
+                    if (cfg.name === oldName) {
+                        cfg.name = uniqueName;
+                        break;
+                    }
+                }
+                saveState();
+                scheduleTrace();
+            });
+
+            // Rotation input
+            rotIn.addEventListener('change', () => {
+                const v = parseFloat(rotIn.value);
+                const n = isNaN(v) ? 0 : Math.max(-90, Math.min(90, v));
+                const nameEl = document.getElementById(`lens-name-${i}`);
+                const curName = nameEl ? nameEl.value : '';
+                for (const cfg of lensConfigs) {
+                    if (cfg.name === curName) {
+                        cfg.rotation_deg = n;
+                        break;
+                    }
+                }
+                saveState();
+                scheduleTrace();
+            });
+
+            section.appendChild(header);
+            section.appendChild(actionRow);
+            section.appendChild(body);
+            lensContainer.appendChild(section);
+
+            // Initially collapsed if disabled (we'll expand if enabled)
+            expandLens(i, true);
+        }
+    }
+
+    function toggleLens(i) {
+        const body = document.getElementById(`lens-body-${i}`);
+        const arrow = document.getElementById(`arrow-${i}`);
+        const wasOpen = body.classList.contains('open');
+        body.className = wasOpen ? 'lens-body' : 'lens-body open';
+        arrow.className = wasOpen ? 'toggle-arrow' : 'toggle-arrow expanded';
+    }
+
+    function expandLens(i, open) {
+        const cb = document.getElementById(`lens-cb-${i}`);
+        const body = document.getElementById(`lens-body-${i}`);
+        const arrow = document.getElementById(`arrow-${i}`);
+        cb.checked = open;
+        body.className = open ? 'lens-body open' : 'lens-body';
+        arrow.className = open ? 'toggle-arrow expanded' : 'toggle-arrow';
+    }
+
+    function addLens() {
+        if (lensCount >= MAX_LENS) return;
+        lensConfigs.push({
+            enabled: true,
+            x_offset: 0.0, y_offset: 0.0,
+            a_value: 0.5, b_value: 0.5,
+            left_surface: '-A*sqrt(1-y*y)',
+            right_surface: 'B*sqrt(1-y*y)',
+            refractive_index: 1.5,
+            rect_width: 0.65,
+            rect_height: 1.5,
+            auto_align: true,
+            mirror_mode: false,
+            rotation_deg: 0.0,
+        });
+        lensCount++;
+        buildLensUI();
+        expandLens(lensCount - 1, true);
+        saveState();
+    }
+
+    function removeLens(i) {
+        lensConfigs.splice(i, 1);
+        lensCount = lensConfigs.length;
+        buildLensUI();
+        saveState();
+    }
+
+    function cloneLens(i) {
+        if (lensCount >= MAX_LENS) return;
+        // Deep copy the lens config
+        const src = lensConfigs[i];
+        const clone = {
+            enabled: true,
+            x_offset: src.x_offset + 0.5,
+            y_offset: src.y_offset,
+            a_value: src.a_value,
+            b_value: src.b_value,
+            left_surface: src.left_surface,
+            right_surface: src.right_surface,
+            refractive_index: src.refractive_index,
+            rect_width: src.rect_width,
+            rect_height: src.rect_height,
+            auto_align: src.auto_align !== false,
+            mirror_mode: false,
+            rotation_deg: 0.0,
+        };
+        lensConfigs.splice(i + 1, 0, clone);
+        lensCount++;
+        buildLensUI();
+        expandLens(i + 1, true);
+        saveState();
+    }
+
+    function getLensConfigs() {
+        const configs = [];
+        for (let i = 0; i < lensCount; i++) {
+            const cb = document.getElementById(`lens-cb-${i}`);
+            configs.push({
+                enabled: cb.checked,
+                name: document.getElementById(`lens-name-${i}`).value.trim() || `Lens ${i + 1}`,
+                x_offset: (function(v){var n=parseFloat(v); return isNaN(n)?0:n;})(document.getElementById(`lens-xoff-${i}`).value),
+                y_offset: (function(v){var n=parseFloat(v); return isNaN(n)?0:n;})(document.getElementById(`lens-yoff-${i}`).value),
+                left_surface: document.getElementById(`lens-left-${i}`).value,
+                right_surface: document.getElementById(`lens-right-${i}`).value,
+                refractive_index: (function(v){var n=parseFloat(v); return isNaN(n)?1.5:n;})(document.getElementById(`lens-n-${i}`).value),
+                rect_width: (function(v){var n=parseFloat(v); return isNaN(n)?-0.65:n;})(document.getElementById(`lens-rw-${i}`).value),
+                rect_height: (function(v){var n=parseFloat(v); return isNaN(n)?1.5:n;})(document.getElementById(`lens-rh-${i}`).value),
+                auto_align: document.getElementById(`lens-auto-${i}`).checked,
+                mirror_mode: document.getElementById(`lens-mirror-${i}`).checked,
+                rotation_deg: (function(v){var n=parseFloat(v); return isNaN(n)?0:Math.max(-90,Math.min(90,n));})(document.getElementById(`lens-rot-${i}`).value),
+                a_value: (function(v){var n=parseFloat(v); return isNaN(n)?0.5:n;})(document.getElementById(`lens-a-${i}`).value),
+                b_value: (function(v){var n=parseFloat(v); return isNaN(n)?0.5:n;})(document.getElementById(`lens-b-${i}`).value),
+            });
+        }
+        // Sync back to state so UI stays consistent
+        lensConfigs = configs;
+        return configs;
+    }
+
+    function setLensConfigs(configs) {
+        lensCount = Math.max(configs.length, 1);
+        buildLensUI();
+        configs.forEach((cfg, i) => {
+            if (i >= lensCount) return;
+            document.getElementById(`lens-cb-${i}`).checked = cfg.enabled;
+            document.getElementById(`lens-xoff-${i}`).value = cfg.x_offset;
+            document.getElementById(`lens-yoff-${i}`).value = cfg.y_offset !== undefined && cfg.y_offset !== null ? cfg.y_offset : 0;
+            document.getElementById(`lens-left-${i}`).value = cfg.left_surface || `-A*sqrt(1-y*y)`;
+            document.getElementById(`lens-right-${i}`).value = cfg.right_surface || `B*sqrt(1-y*y)`;
+            document.getElementById(`lens-left-${i}`).placeholder = 'e.g. -A*sqrt(1-y*y)';
+            document.getElementById(`lens-right-${i}`).placeholder = 'e.g. B*sqrt(1-y*y)';
+            document.getElementById(`lens-n-${i}`).value = cfg.refractive_index;
+            document.getElementById(`lens-rw-${i}`).value = cfg.rect_width;
+            document.getElementById(`lens-rh-${i}`).value = cfg.rect_height;
+            document.getElementById(`lens-auto-${i}`).checked = cfg.auto_align !== false;
+            document.getElementById(`lens-mirror-${i}`).checked = !!cfg.mirror_mode;
+            document.getElementById(`lens-rot-${i}`).value = cfg.rotation_deg ?? 0;
+            document.getElementById(`lens-name-${i}`).value = cfg.name || '';
+            document.getElementById(`lens-a-${i}`).value = cfg.a_value !== undefined && cfg.a_value !== null ? cfg.a_value : 0.5;
+            document.getElementById(`lens-b-${i}`).value = cfg.b_value !== undefined && cfg.b_value !== null ? cfg.b_value : 0.5;
+            toggleLens(i);
+        });
+    }
+
+    // === State persistence (localStorage) ===
+    function collectState() {
+        return {
+            rayCount: document.getElementById('ray-count').value,
+            rayCenterY: document.getElementById('ray-center-y').value,
+            rayHeight: document.getElementById('ray-height').value,
+            targetX: document.getElementById('target-x').value,
+            rayAngle: document.getElementById('ray-angle').value,
+            rayTilt: document.getElementById('ray-tilt').value,
+            showGrid: getGridState(),
+            lenses: getLensConfigs(),
+        };
+    }
+
+    function saveState() {
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(collectState()));
+        } catch (e) { /* quota exceeded or disabled — silently ignore */ }
+    }
+
+    function loadState() {
+        try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (!raw) return false;
+            const s = JSON.parse(raw);
+
+            document.getElementById('ray-count').value = s.rayCount ?? DEFAULTS.rayCount;
+            document.getElementById('ray-center-y').value = s.rayCenterY ?? DEFAULTS.rayCenterY;
+            document.getElementById('ray-height').value = s.rayHeight ?? DEFAULTS.rayHeight;
+            document.getElementById('target-x').value = s.targetX ?? DEFAULTS.targetX;
+            document.getElementById('ray-angle').value = s.rayAngle ?? DEFAULTS.rayAngle;
+            document.getElementById('ray-tilt').value = s.rayTilt ?? DEFAULTS.rayTilt;
+
+            setGridState(s.showGrid ?? DEFAULTS.showGrid);
+            if (s.lenses && s.lenses.length > 0) {
+                setLensConfigs(s.lenses);
+            } else {
+                setLensConfigs(DEFAULTS.lenses);
+            }
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function resetAllState() {
+        localStorage.removeItem(STORAGE_KEY);
+        document.getElementById('ray-count').value = DEFAULTS.rayCount;
+        document.getElementById('ray-center-y').value = DEFAULTS.rayCenterY;
+        document.getElementById('ray-height').value = DEFAULTS.rayHeight;
+        document.getElementById('target-x').value = DEFAULTS.targetX;
+        document.getElementById('ray-angle').value = DEFAULTS.rayAngle;
+        document.getElementById('ray-tilt').value = DEFAULTS.rayTilt;
+        setGridState(DEFAULTS.showGrid);
+        setLensConfigs(DEFAULTS.lenses);
+        if (lastResult) render(lastResult);
+    }
+
+    // === Canvas rendering ===
+    function clearCanvas() {
+        ctx.fillStyle = '#0a0a1a';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+
+    // Grid settings persisted via localStorage
+    let showGrid = localStorage.getItem('showGrid') !== 'false';
+
+    function getGridState() {
+        return showGrid;
+    }
+    function setGridState(v) {
+        showGrid = v;
+        localStorage.setItem('showGrid', v ? 'true' : 'false');
+        const cb = document.getElementById('show-grid');
+        if (cb) cb.checked = v;
+    }
+
+    // Convert user-space x to display pixel
+    function userXToDisplay(x) {
+        return (x + 2) / 4 * canvas.width;
+    }
+    // Convert user-space y to display pixel
+    // User space: y=-1 is bottom, y=+1 is top
+    // Display: y=0 at top, positive y goes down
+    function userYToDisplay(y) {
+        return (1 - y) / 2 * canvas.height;
+    }
+
+    function drawGrid() {
+        if (!getGridState()) return;
+
+        // Grid spacing: 0.2 user-space units
+        const step = 0.2;
+
+        ctx.font = '10px sans-serif';
+        ctx.lineWidth = 0.5;
+
+        // --- Vertical grid lines (batch into a single path) ---
+        ctx.strokeStyle = 'rgba(100, 150, 200, 0.4)';
+        ctx.beginPath();
+        for (let ux = -2; ux <= 2 + 1e-9; ux += step) {
+            const rounded = Math.round(ux * 10) / 10;
+            const dx = userXToDisplay(rounded);
+            ctx.moveTo(dx, 0);
+            ctx.lineTo(dx, canvas.height);
+        }
+        ctx.stroke();
+
+        // Labels on bottom edge
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        for (let ux = -2; ux <= 2 + 1e-9; ux += step) {
+            const rounded = Math.round(ux * 10) / 10;
+            const dx = userXToDisplay(rounded);
+            if (rounded !== 0) {
+                ctx.fillStyle = 'rgba(100, 150, 200, 0.75)';
+                ctx.fillText(rounded.toFixed(1), dx, canvas.height - 12);
+            }
+        }
+        ctx.fillStyle = 'rgba(100, 150, 200, 0.9)';
+        ctx.fillText('0', userXToDisplay(0), canvas.height - 12);
+
+        // --- Horizontal grid lines (batch into a single path) ---
+        ctx.strokeStyle = 'rgba(100, 150, 200, 0.4)';
+        ctx.beginPath();
+        for (let uy = -1; uy <= 1 + 1e-9; uy += step) {
+            const rounded = Math.round(uy * 10) / 10;
+            const dy = userYToDisplay(rounded);
+            ctx.moveTo(0, dy);
+            ctx.lineTo(canvas.width, dy);
+        }
+        ctx.stroke();
+
+        // Labels on left edge
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        for (let uy = -1; uy <= 1 + 1e-9; uy += step) {
+            const rounded = Math.round(uy * 10) / 10;
+            const dy = userYToDisplay(rounded);
+            if (rounded !== 0) {
+                ctx.fillStyle = 'rgba(100, 150, 200, 0.75)';
+                ctx.fillText(rounded.toFixed(1), 18, dy);
+            }
+        }
+        ctx.fillStyle = 'rgba(100, 150, 200, 0.9)';
+        ctx.fillText('0', 18, userYToDisplay(0));
+    }
+
+    // Draw lens: surface curves + top/bottom straight lines (closed figure)
+    function drawLens(lr) {
+        const rectLeft = lr.rect_left;
+        const rectRight = lr.rect_right;
+        const rectTop = lr.rect_top;
+        const rectBottom = lr.rect_bottom;
+        const isHovered = lr.lens_index === hoveredLensIndex;
+        // When no lens is hovered, all at full brightness.
+        // When one is hovered, non-hovered lenses dim slightly to 65%.
+        const alpha = isHovered ? 1.0 : (hoveredLensIndex >= 0 ? 0.65 : 1.0);
+        const lw = isHovered ? 2.5 : 2;
+        const strokeStyle = `rgba(100, 180, 255, ${alpha})`;
+
+        // Batch all lens geometry into a single beginPath/stroke cycle
+        ctx.strokeStyle = strokeStyle;
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+
+        // --- Left surface curve ---
+        for (let i = 0; i < lr.left_curve.length; i++) {
+            const [x, y] = lr.left_curve[i];
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+
+        // --- Right surface curve ---
+        for (let i = 0; i < lr.right_curve.length; i++) {
+            const [x, y] = lr.right_curve[i];
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+
+        // --- Top and bottom edges ---
+        if (lr.top_line && lr.top_line.length === 2) {
+            ctx.moveTo(lr.top_line[0][0], lr.top_line[0][1]);
+            ctx.lineTo(lr.top_line[1][0], lr.top_line[1][1]);
+        }
+        if (lr.bottom_line && lr.bottom_line.length === 2) {
+            ctx.moveTo(lr.bottom_line[0][0], lr.bottom_line[0][1]);
+            ctx.lineTo(lr.bottom_line[1][0], lr.bottom_line[1][1]);
+        }
+
+        ctx.stroke();
+    }
+
+    function getLensConfigForLensIndex(idx) {
+        const configs = getLensConfigs();
+        let ci = 0;
+        for (let i = 0; i < configs.length; i++) {
+            if (!configs[i].enabled) continue;
+            if (ci === idx) return configs[i];
+            ci++;
+        }
+        return null;
+    }
+
+    function drawTarget(targetX) {
+        ctx.strokeStyle = '#e74c3c66'; ctx.lineWidth = 1;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath(); ctx.moveTo(targetX, 0); ctx.lineTo(targetX, canvas.height); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#e74c3c'; ctx.font = '12px sans-serif';
+        ctx.fillText('TARGET', targetX + 5, 20);
+    }
+
+    function drawRays(rays) {
+        // Batch all ray paths into a single stroke cycle
+        ctx.strokeStyle = 'rgb(0,200,0)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (const ray of rays) {
+            if (ray.path.length < 2) continue;
+            for (let i = 0; i < ray.path.length; i++) {
+                const [x, y] = ray.path[i];
+                if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            }
+        }
+        ctx.stroke();
+
+        // Batch all endpoint dots into a single fill cycle
+        for (const ray of rays) {
+            if (ray.path.length < 2) continue;
+            if (ray.tir_point) {
+                const [tx, ty] = ray.tir_point;
+                ctx.fillStyle = 'rgb(255,50,50)';
+                ctx.beginPath(); ctx.arc(tx, ty, 3, 0, Math.PI * 2); ctx.fill();
+            } else {
+                const [tx, ty] = ray.path[ray.path.length - 1];
+                ctx.fillStyle = 'rgb(0,255,0)';
+                ctx.beginPath(); ctx.arc(tx, ty, 3, 0, Math.PI * 2); ctx.fill();
+            }
+        }
+    }
+
+    function render(result) {
+        clearCanvas();
+        drawGrid();
+        drawTarget(result.target_x);
+
+        // Draw lenses (surface curves come from backend in lr)
+        if (result.lens_results) {
+            for (const lr of result.lens_results) {
+                drawLens(lr);
+            }
+        }
+
+        drawRays(result.rays);
+        populateTargetTable(result);
+    }
+
+    function reRender() {
+        if (lastResult) render(lastResult);
+    }
+
+    // === Target table with tabs ===
+    function populateTargetTable(result) {
+        lastResult = result;
+
+        // Build tabs
+        const tabs = ['final'];
+        if (result.lens_results) {
+            result.lens_results.forEach((lr, i) => tabs.push(`lens_${i}`));
+        }
+
+        targetTabs.innerHTML = tabs.map((t, i) => {
+            const label = t === 'final' ? 'Final Target' :
+                          (result.lens_results[i - 1]?.lens_name || `Lens ${i}`);
+            return `<div class="target-tab${i === 0 ? ' active' : ''}" data-tab="${t}">${label}</div>`;
+        }).join('');
+
+        targetTabs.querySelectorAll('.target-tab').forEach(tab => {
+            tab.addEventListener('click', () => {
+                activeTab = tab.dataset.tab;
+                targetTabs.querySelectorAll('.target-tab').forEach(t => t.classList.remove('active'));
+                tab.classList.add('active');
+                showTabData(result, activeTab);
+            });
+        });
+
+        showTabData(result, activeTab);
+    }
+
+    function showTabData(result, tab) {
+        if (tab === 'final') {
+            targetBody.innerHTML = result.rays.map((r, i) => {
+                const deflection = (r.target_y - r.entry_y).toFixed(2);
+                return `<tr><td>${i+1}</td><td>${r.entry_y.toFixed(2)}</td><td>${r.exit_y.toFixed(2)}</td><td>${r.target_y.toFixed(2)}</td>
+                    <td style="color:${Math.abs(parseFloat(deflection))>1?'#f39c12':'#2ecc71'}">${deflection>0?'+':''}${deflection}</td></tr>`;
+            }).join('');
+        } else {
+            const idx = parseInt(tab.replace('lens_', ''));
+            const rays = result.lens_results?.[idx]?.rays || [];
+            targetBody.innerHTML = rays.map((r, i) => {
+                const deflection = (r.target_y - r.entry_y).toFixed(2);
+                return `<tr><td>${i+1}</td><td>${r.entry_y.toFixed(2)}</td><td>${r.exit_y.toFixed(2)}</td><td>${r.target_y.toFixed(2)}</td>
+                    <td style="color:${Math.abs(parseFloat(deflection))>0.01?'#f39c12':'#2ecc71'}">${deflection>0?'+':''}${deflection}</td></tr>`;
+            }).join('') || '<tr><td colspan="5" style="text-align:center;color:#888;">No rays passed through this lens</td></tr>';
+        }
+    }
+
+    // === Status ===
+    function showStatus(msg, type) {
+        statusEl.textContent = msg;
+        statusEl.className = type;
+    }
+
+    // === API calls ===
+
+    // Input change scheduler: when an input changes, abort any render
+    // currently underway, then start (or reset) a 250 ms timer that
+    // launches a fresh render. Only one timer fires at a time because
+    // each new input clears the previous timer and starts a fresh one.
+    function scheduleTrace() {
+        // 1. Cancel any render that is currently in-flight.
+        if (traceAbortController) {
+            traceAbortController.abort();
+        }
+        // 2. Create a fresh AbortController for the upcoming render.
+        traceAbortController = new AbortController();
+        traceIsRunning = false;
+
+        // 3. Clear any pending timer, then start a fresh 250 ms countdown.
+        if (tracePendingTimer) {
+            clearTimeout(tracePendingTimer);
+        }
+        tracePendingTimer = setTimeout(() => {
+            tracePendingTimer = null;
+            runTrace(traceAbortController.signal);
+        }, TRACE_SCHEDULE_MS);
+    }
+
+    async function runTrace(signal) {
+        traceIsRunning = true;
+        // Read actual canvas display size (what the browser is drawing at)
+        resizeCanvas();
+        const dispWidth = canvas.width || 800;
+        const dispHeight = canvas.height || 400;
+
+        const count = parseInt(document.getElementById('ray-count').value) || 20;
+        const rayCenterY = (function(v){var n=parseFloat(v); return isNaN(n)?0:n;})(document.getElementById('ray-center-y').value);
+        const rayHeight = (function(v){var n=parseFloat(v); return isNaN(n)?1.5:n;})(document.getElementById('ray-height').value);
+        const rayAngle = (function(v){var n=parseFloat(v); return isNaN(n)?0:n;})(document.getElementById('ray-angle').value);
+        const rayTilt = (function(v){var n=parseFloat(v); return isNaN(n)?0:n;})(document.getElementById('ray-tilt').value);
+        const targetX = (function(v){var n=parseFloat(v); return isNaN(n)?1.9:n;})(document.getElementById('target-x').value);
+        const configs = getLensConfigs();
+        const lensesJson = JSON.stringify(configs);
+
+        const formData = new FormData();
+        formData.append('ray_count', count);
+        formData.append('ray_center_y_user', rayCenterY);
+        formData.append('ray_height_user', rayHeight);
+        formData.append('convergence_angle_deg', rayAngle);
+        formData.append('tilt_angle_deg', rayTilt);
+        formData.append('target_x_user', targetX);
+        formData.append('display_width', dispWidth);
+        formData.append('display_height', dispHeight);
+        formData.append('lenses_json', lensesJson);
+
+        try {
+            showStatus('Tracing...', 'success');
+            const fetchOpts = { method: 'POST', body: formData };
+            if (signal && signal.aborted === false) {
+                fetchOpts.signal = signal;
+            }
+            const resp = await fetch('/api/trace', fetchOpts);
+            if (!resp.ok) {
+                const err = await resp.json();
+                throw new Error(err.detail || 'Trace failed');
+            }
+            const result = await resp.json();
+            render(result);
+            showStatus(`Trace complete: ${result.rays.length} rays, ${result.lens_results?.length || 0} element(s)`, 'success');
+        } catch(e) {
+            if (e.name !== 'AbortError') {
+                showStatus('Error: ' + e.message, 'error');
+            }
+        } finally {
+            traceIsRunning = false;
+        }
+    }
+
+    async function loadSessions() {
+        try {
+            const resp = await fetch('/api/sessions');
+            const sessions = await resp.json();
+            if (sessions.length === 0) {
+                sessionListEl.innerHTML = '<div style="color:#888;font-size:0.8rem;">No saved sessions</div>';
+                return;
+            }
+            sessionListEl.innerHTML = sessions.map(s => `
+                <div class="session-item" data-name="${s.name}">
+                    <span class="name">${s.name}</span>
+                    <span class="actions">
+                        <button class="btn-secondary btn-small btn-load" data-name="${s.name}">Load</button>
+                    </span>
+                </div>
+            `).join('');
+
+            // Delegated handlers for session list
+            sessionListEl.addEventListener('click', async (e) => {
+                const loadBtn = e.target.closest('.btn-load');
+                if (loadBtn) {
+                    const name = loadBtn.dataset.name;
+                    if (confirm(`Load session "${name}"? Current unsaved changes will be lost.`)) {
+                        await loadSession(name);
+                    }
+                    return;
+                }
+                const sessionItem = e.target.closest('.session-item');
+                if (sessionItem && !loadBtn) {
+                    const name = sessionItem.dataset.name;
+                    if (confirm(`Load session "${name}"? Current unsaved changes will be lost.`)) {
+                        await loadSession(name);
+                    }
+                }
+            });
+        } catch(e) { console.error('Failed to load sessions:', e); }
+    }
+
+    async function loadSession(name) {
+        try {
+            const resp = await fetch(`/api/sessions/${encodeURIComponent(name)}`);
+            if (!resp.ok) throw new Error('Session not found');
+            const s = await resp.json();
+            editingSessionName = name;
+            document.getElementById('session-name').value = s.name;
+            document.getElementById('ray-count').value = s.ray_count;
+            document.getElementById('ray-center-y').value = s.ray_center_y_user !== undefined && s.ray_center_y_user !== null ? s.ray_center_y_user : 0;
+            document.getElementById('ray-height').value = s.ray_height_user !== undefined && s.ray_height_user !== null ? s.ray_height_user : 1.5;
+            document.getElementById('target-x').value = s.target_x_user !== undefined && s.target_x_user !== null ? s.target_x_user : 1.9;
+            document.getElementById('ray-angle').value = s.convergence_angle_deg ?? 0;
+            document.getElementById('ray-tilt').value = s.tilt_angle_deg ?? 0;
+
+            if (s.lenses && s.lenses.length > 0) {
+                setLensConfigs(s.lenses);
+            } else {
+                setLensConfigs([{
+                    enabled: true, name: 'Lens 1', x_offset: 0.0, y_offset: 0.0,
+                    left_surface: '',
+                    right_surface: '',
+                    refractive_index: 1.5,
+                    rect_width: 0.65,
+                    rect_height: 1.5,
+                }]);
+            }
+
+            showStatus(`Loaded: ${s.name}`, 'success');
+            await runTrace();
+        } catch(e) {
+            showStatus('Error loading session: ' + e.message, 'error');
+        }
+    }
+
+    async function saveSession() {
+        let name = document.getElementById('session-name').value || 'Untitled';
+        const count = parseInt(document.getElementById('ray-count').value) || 20;
+
+        // Check if a session with this name already exists
+        try {
+            const resp = await fetch('/api/sessions');
+            const sessions = await resp.json();
+            const existing = sessions.find(s => s.name === name);
+            if (existing) {
+                if (!confirm(`Save session "${name}" will overwrite existing database "${name}". Continue?`)) {
+                    return;
+                }
+            }
+        } catch(e) { /* if list fails, save anyway */ }
+
+        const rayCenterY = (function(v){var n=parseFloat(v); return isNaN(n)?0:n;})(document.getElementById('ray-center-y').value);
+        const rayHeight = (function(v){var n=parseFloat(v); return isNaN(n)?1.5:n;})(document.getElementById('ray-height').value);
+        const rayAngle = (function(v){var n=parseFloat(v); return isNaN(n)?0:n;})(document.getElementById('ray-angle').value);
+        const rayTilt = (function(v){var n=parseFloat(v); return isNaN(n)?0:n;})(document.getElementById('ray-tilt').value);
+        const targetX = (function(v){var n=parseFloat(v); return isNaN(n)?1.9:n;})(document.getElementById('target-x').value);
+        const configs = getLensConfigs();
+        const lensesJson = JSON.stringify(configs);
+
+        const formData = new FormData();
+        formData.append('name', name);
+        formData.append('ray_count', count);
+        formData.append('lenses_json', lensesJson);
+        formData.append('ray_center_y_user', rayCenterY);
+        formData.append('ray_height_user', rayHeight);
+        formData.append('convergence_angle_deg', rayAngle);
+        formData.append('tilt_angle_deg', rayTilt);
+        formData.append('target_x_user', targetX);
+
+        try {
+            const resp = await fetch('/api/sessions', { method: 'POST', body: formData });
+            if (!resp.ok) throw new Error('Save failed');
+            showStatus(`Session saved as "${name}"`, 'success');
+            editingSessionName = name;
+            localStorage.setItem(LAST_SESSION_KEY, name);
+            await loadSessions();
+        } catch(e) {
+            showStatus('Error saving: ' + e.message, 'error');
+        }
+    }
+
+    async function deleteSession(name) {
+        try {
+            const resp = await fetch(`/api/sessions/${encodeURIComponent(name)}`, { method: 'DELETE' });
+            if (!resp.ok) throw new Error('Delete failed');
+            if (localStorage.getItem(LAST_SESSION_KEY) === name) {
+                localStorage.removeItem(LAST_SESSION_KEY);
+            }
+            if (editingSessionName === name) {
+                editingSessionName = null;
+            }
+        } catch(e) {
+            showStatus('Error deleting: ' + e.message, 'error');
+        }
+    }
+
+    // === Event listeners ===
+    // Session box toggle
+    const sessionBoxHeader = document.getElementById('session-box-header');
+    const sessionBoxBody = document.getElementById('session-box-body');
+    const sessionBoxArrow = document.getElementById('session-box-arrow');
+    if (sessionBoxHeader && sessionBoxBody) {
+        sessionBoxHeader.addEventListener('click', () => {
+            const isOpen = !sessionBoxBody.classList.contains('collapsed');
+            sessionBoxBody.classList.toggle('collapsed', isOpen);
+            sessionBoxArrow.classList.toggle('expanded', !isOpen);
+        });
+    }
+
+    document.getElementById('btn-run').addEventListener('click', runTrace);
+    document.getElementById('btn-save').addEventListener('click', saveSession);
+    document.getElementById('btn-add-lens').addEventListener('click', addLens);
+
+    // Grid checkbox toggle
+    const gridCb = document.getElementById('show-grid');
+    if (gridCb) {
+        gridCb.checked = showGrid;
+        gridCb.addEventListener('change', () => {
+            setGridState(gridCb.checked);
+            if (lastResult) render(lastResult);
+            saveState();
+        });
+    }
+
+    // Reset All button
+    document.getElementById('btn-reset-all').addEventListener('click', () => {
+        if (confirm('Reset everything to defaults? This will clear your saved layout.')) {
+            resetAllState();
+            showStatus('Reset to defaults', 'success');
+        }
+    });
+
+    // Keyboard shortcuts
+    // Ray controls roll-up toggle
+    const rayControlsHeader = document.getElementById('ray-controls-header');
+    const rayControlsBody = document.getElementById('ray-controls-body');
+    const rcArrow = document.getElementById('rc-arrow');
+    if (rayControlsHeader && rayControlsBody) {
+        rayControlsHeader.addEventListener('click', () => {
+            const isOpen = !rayControlsBody.classList.contains('collapsed');
+            rayControlsBody.classList.toggle('collapsed', isOpen);
+            rcArrow.classList.toggle('expanded', !isOpen);
+            rcArrow.textContent = isOpen ? '►' : '▼';
+            if (rayControlsBody.classList.contains('collapsed')) {
+                rcArrow.textContent = '▼';
+                rcArrow.classList.remove('expanded');
+            } else {
+                rcArrow.textContent = '►';
+                rcArrow.classList.add('expanded');
+            }
+        });
+    }
+
+    document.addEventListener('keydown', (e) => {
+        // R = Run Trace (only when not in an input)
+        if ((e.key === 'r' || e.key === 'R') &&
+            e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA') {
+            e.preventDefault();
+            runTrace();
+            return;
+        }
+        // Enter in any input = Run Trace
+        if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
+            e.preventDefault();
+            runTrace();
+        }
+    });
+
+    // Format display: show up to 4 decimal places without losing internal precision
+    function formatDisplay(input) {
+        const v = parseFloat(input.value);
+        if (isNaN(v)) return;
+        input.dataset.display = parseFloat(v.toFixed(4)).toString();
+    }
+
+    function enforceMinMax(input) {
+        const min = parseFloat(input.min);
+        const max = parseFloat(input.max);
+        if ((isNaN(min) || isNaN(max)) && (isNaN(min) && isNaN(max))) return;
+        const v = parseFloat(input.value);
+        if (isNaN(v)) return;
+        if (!isNaN(min) && v < min) input.value = min;
+        if (!isNaN(max) && v > max) input.value = max;
+    }
+
+    // Global listener: clamp ALL number inputs immediately on change
+    document.addEventListener('change', (e) => {
+        const input = e.target;
+        if (input.type === 'number') {
+            enforceMinMax(input);
+            formatDisplay(input);
+            if (input.id === 'ray-count' || input.id === 'ray-angle' || input.id === 'ray-tilt' || input.id.startsWith('lens-')) {
+                scheduleTrace();
+                saveState();
+            }
+        }
+    });
+
+    function wheelStepFor(id) {
+        if (id === 'ray-count') return 1;
+        if (id === 'target-x') return 0.01;
+        if (id === 'ray-angle') return 1;
+        if (id === 'ray-tilt') return 1;
+        if (id === 'ray-center-y') return 0.01;
+        if (id === 'ray-height') return 0.01;
+        if (id.startsWith('ray-')) return 0.1;
+        if (id.startsWith('lens-xoff-') || id.startsWith('lens-yoff-') ||
+            id.startsWith('lens-n-') || id.startsWith('lens-rw-') ||
+            id.startsWith('lens-rh-') || id.startsWith('lens-a-') ||
+            id.startsWith('lens-b-')) return 0.01;
+        return 0.1;
+    }
+
+    // Attach wheel/focus/blur to all current and future number inputs via delegation
+    // Top-level global inputs (ray controls, target)
+    document.querySelectorAll('#ray-count, #ray-center-y, #ray-height, #ray-angle, #ray-tilt, #target-x').forEach(input => {
+        input.addEventListener('focus', () => {
+            if (input.dataset.display !== undefined) {
+                input.value = input.dataset.display;
+            }
+        });
+        input.addEventListener('blur', () => {
+            enforceMinMax(input);
+            formatDisplay(input);
+        });
+        formatDisplay(input);
+        input.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const step = wheelStepFor(input.id) || parseFloat(input.step) || 1;
+            const delta = e.deltaY > 0 ? -step : step;
+            const val = parseFloat(input.value) || 0;
+            const lo = parseFloat(input.min) || -Infinity;
+            const hi = parseFloat(input.max) || Infinity;
+            const clamped = Math.max(lo, Math.min(hi, val + delta));
+            input.value = parseFloat(clamped.toFixed(4));
+            input.dataset.display = input.value;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            scheduleTrace();
+            saveState();
+        }, { passive: false });
+    });
+
+    // Delegated handler for lens number inputs (created dynamically)
+    lensContainer.addEventListener('focusin', (e) => {
+        const input = e.target;
+        if (input.type !== 'number') return;
+        if (input.dataset.display !== undefined) {
+            input.value = input.dataset.display;
+        } else {
+            // Format on first focus if never formatted
+            formatDisplay(input);
+            if (input.dataset.display) input.value = input.dataset.display;
+        }
+    });
+    lensContainer.addEventListener('focusout', (e) => {
+        const input = e.target;
+        if (input.type !== 'number') return;
+        enforceMinMax(input);
+        formatDisplay(input);
+    });
+    lensContainer.addEventListener('wheel', (e) => {
+        const input = e.target;
+        if (input.type !== 'number') return;
+        e.preventDefault();
+        const step = wheelStepFor(input.id) || parseFloat(input.step) || 1;
+        const delta = e.deltaY > 0 ? -step : step;
+        const val = parseFloat(input.value) || 0;
+        const clamped = Math.max(parseFloat(input.min) || -Infinity, Math.min(parseFloat(input.max) || Infinity, val + delta));
+        input.value = parseFloat(clamped.toFixed(4));
+        input.dataset.display = input.value;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        scheduleTrace();
+        saveState();
+    }, { passive: false });
+
+    // === Equation dialog ===
+    function showEquationDialog(inputId, currentValue, onSave) {
+        const overlay = document.getElementById('eq-dialog-overlay');
+        if (!overlay) return;
+        overlay.querySelector('h3').textContent = 'Edit ' + document.getElementById(inputId).closest('.field-row').querySelector('label').textContent;
+        const textarea = overlay.querySelector('textarea');
+        textarea.value = currentValue;
+        overlay.classList.add('open');
+        textarea.focus();
+        textarea.select();
+
+        // Remove old handlers (clone and replace)
+        const btnOk = overlay.querySelector('.btn-ok');
+        const btnCancel = overlay.querySelector('.btn-cancel');
+        const newBtnOk = btnOk.cloneNode(true);
+        const newBtnCancel = btnCancel.cloneNode(true);
+        btnOk.parentNode.replaceChild(newBtnOk, btnOk);
+        btnCancel.parentNode.replaceChild(newBtnCancel, btnCancel);
+
+        newBtnOk.addEventListener('click', () => {
+            onSave(textarea.value.trim());
+            overlay.classList.remove('open');
+        });
+        newBtnCancel.addEventListener('click', () => {
+            overlay.classList.remove('open');
+        });
+        overlay.addEventListener('click', (e) => {
+            if (e.target === overlay) overlay.classList.remove('open');
+        }, { once: true });
+
+        textarea.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && e.ctrlKey) {
+                onSave(textarea.value.trim());
+                overlay.classList.remove('open');
+            }
+            if (e.key === 'Escape') overlay.classList.remove('open');
+        });
+    }
+
+    // === Context menu utilities ===
+    let contextMenuActive = null;
+
+    function showContextMenu(menuId, x, y) {
+        // Close any open menu first
+        hideAllMenus();
+        const menu = document.getElementById(menuId);
+        if (!menu) return;
+        menu.style.display = 'block';
+        contextMenuActive = menu;
+
+        // Position
+        const mw = menu.offsetWidth;
+        const mh = menu.offsetHeight;
+        if (x + mw > window.innerWidth) x = window.innerWidth - mw - 4;
+        if (y + mh > window.innerHeight) y = window.innerHeight - mh - 4;
+        menu.style.left = x + 'px';
+        menu.style.top = y + 'px';
+    }
+
+    function hideAllMenus() {
+        document.querySelectorAll('.context-menu').forEach(m => m.style.display = 'none');
+        contextMenuActive = null;
+    }
+
+    // Close all context menus on click outside using document event delegation
+    document.addEventListener('click', (e) => {
+        // Check if the click was on a context menu item (for action handling)
+        const menuItem = e.target.closest('.context-menu-item');
+        if (menuItem) {
+            const menu = menuItem.closest('.context-menu');
+            if (menu) {
+                const action = menuItem.dataset.action;
+                // Close menu immediately so confirm/dialog don't interact with it
+                hideAllMenus();
+                handleContextMenuAction(menu, action);
+            }
+            return;
+        }
+        // Check if click was inside any context menu
+        const insideMenu = e.target.closest('.context-menu');
+        if (!insideMenu) {
+            hideAllMenus();
+        }
+    });
+
+    // Prevent clicks on the menu container (not items) from bubbling
+    document.addEventListener('mousedown', (e) => {
+        const menu = e.target.closest('.context-menu');
+        if (menu && !e.target.closest('.context-menu-item')) {
+            e.stopPropagation();
+        }
+    });
+
+    function handleContextMenuAction(menu, action) {
+        if (!menu) return;
+        const menuId = menu.id;
+
+        if (menuId === 'session-context-menu') {
+            const name = menu.dataset.sessionName;
+            if (!name) return;
+            switch (action) {
+                case 'rename':
+                    renameSession(name);
+                    break;
+                case 'clone':
+                    cloneSession(name);
+                    break;
+                case 'delete':
+                    if (confirm(`Delete session "${name}"?`)) {
+                        deleteSession(name).then(() => loadSessions());
+                    }
+                    break;
+            }
+        } else if (menuId === 'canvas-context-menu') {
+            switch (action) {
+                case 'export-png':
+                    exportCanvasAsPNG();
+                    break;
+                case 'open-full':
+                    openFullSizeCanvas();
+                    break;
+            }
+        }
+    }
+
+    function renameSession(name) {
+        const newName = prompt('Rename session:', name);
+        if (!newName || newName.trim() === '') return;
+        const trimmed = newName.trim();
+        if (trimmed === name) return;
+
+        // Ensure unique name with _01, _02 suffix
+        let finalName = trimmed;
+        (async () => {
+            try {
+                const resp = await fetch('/api/sessions');
+                const sessions = await resp.json();
+                let candidate = trimmed;
+                const existingNames = new Set(sessions.map(s => s.name));
+                const suffixes = [];
+                existingNames.forEach(n => {
+                    const match = n.match(new RegExp('^' + escapedRegex(trimmed) + '_(\\d{1,2})$'));
+                    if (match) suffixes.push(parseInt(match[1], 10));
+                });
+                suffixes.sort((a, b) => a - b);
+                let nextNum = 1;
+                for (const s of suffixes) {
+                    if (s === nextNum) {
+                        nextNum++;
+                    } else {
+                        break;
+                    }
+                }
+                // Check if candidate is taken (possibly the original)
+                while (existingNames.has(finalName) && finalName !== name) {
+                    finalName = trimmed + '_' + String(nextNum).padStart(2, '0');
+                    nextNum++;
+                }
+
+                const formData = new FormData();
+                formData.append('name', finalName);
+                // Copy session data by loading and re-saving
+                const loadResp = await fetch(`/api/sessions/${encodeURIComponent(name)}`);
+                if (!loadResp.ok) return;
+                const s = await loadResp.json();
+                formData.append('ray_count', s.ray_count);
+                formData.append('lenses_json', JSON.stringify(s.lenses || []));
+                formData.append('ray_center_y_user', s.ray_center_y_user ?? 0);
+                formData.append('ray_height_user', s.ray_height_user ?? 1.5);
+                formData.append('convergence_angle_deg', s.convergence_angle_deg ?? 0);
+                formData.append('tilt_angle_deg', s.tilt_angle_deg ?? 0);
+                formData.append('target_x_user', s.target_x_user ?? 1.9);
+
+                const saveResp = await fetch('/api/sessions', { method: 'POST', body: formData });
+                if (!saveResp.ok) throw new Error('Rename failed');
+                // Delete old session
+                await fetch(`/api/sessions/${encodeURIComponent(name)}`, { method: 'DELETE' });
+                showStatus(`Renamed to "${finalName}"`, 'success');
+                await loadSessions();
+            } catch(e) {
+                showStatus('Error renaming: ' + e.message, 'error');
+            }
+        })();
+    }
+
+    function cloneSession(name) {
+        (async () => {
+            try {
+                const formData = new FormData();
+                formData.append('source_name', name);
+                const resp = await fetch('/api/sessions/clone', { method: 'POST', body: formData });
+                if (!resp.ok) {
+                    const err = await resp.json();
+                    throw new Error(err.detail || 'Clone failed');
+                }
+                const result = await resp.json();
+                showStatus(`Cloned as "${result.name}"`, 'success');
+                await loadSessions();
+            } catch(e) {
+                showStatus('Error cloning: ' + e.message, 'error');
+            }
+        })();
+    }
+
+    function exportCanvasAsPNG() {
+        const origW = canvas.width;
+        const origH = canvas.height;
+        // Save original for restore
+        const origData = null;
+        canvas.width = 1920;
+        canvas.height = 1080;
+        if (lastResult) {
+            render(lastResult);
+        } else {
+            clearCanvas();
+            drawGrid();
+        }
+        const link = document.createElement('a');
+        link.download = `ray_trace_${Date.now()}.png`;
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+        // Restore original size
+        canvas.width = origW;
+        canvas.height = origH;
+        if (lastResult) render(lastResult);
+    }
+
+    function openFullSizeCanvas() {
+        const newWin = window.open('', '_blank');
+        if (!newWin) {
+            showStatus('Popup blocked. Please allow popups.', 'error');
+            return;
+        }
+        const svgData = canvas.toDataURL('image/png');
+        newWin.document.write(`<!DOCTYPE html><html><head><title>Ray Trace - Full Size</title>
+            <style>body{margin:0;padding:0;display:flex;justify-content:center;align-items:center;min-height:100vh;background:#0a0a1a;}
+            img{max-width:100%;height:auto;display:block;}
+            </style></head><body><img src="${svgData}" alt="Ray Trace"><\/body></html>`);
+        newWin.document.close();
+    }
+
+    // === Session right-click ===
+    sessionListEl.addEventListener('contextmenu', (e) => {
+        const sessionItem = e.target.closest('.session-item');
+        if (sessionItem) {
+            e.preventDefault();
+            const menu = document.getElementById('session-context-menu');
+            if (menu) {
+                menu.dataset.sessionName = sessionItem.dataset.name;
+                showContextMenu('session-context-menu', e.clientX, e.clientY);
+            }
+        }
+    });
+
+    // === Startup: restore layout, load last session, run trace ===
+    async function startup() {
+        resizeCanvas();
+
+        // 1. Restore localStorage layout (lens params, ray controls, etc.)
+        loadState();
+
+        // 2. Load the session list so it shows in the sidebar
+        loadSessions();
+
+        // 3. Check if we should auto-load the last-used session
+        const lastSessionName = localStorage.getItem(LAST_SESSION_KEY);
+        if (lastSessionName) {
+            try {
+                const resp = await fetch(`/api/sessions/${encodeURIComponent(lastSessionName)}`);
+                if (resp.ok) {
+                    const s = await resp.json();
+                    editingSessionName = s.name;
+                    document.getElementById('session-name').value = s.name;
+                    document.getElementById('ray-count').value = s.ray_count;
+                    document.getElementById('ray-center-y').value = s.ray_center_y_user !== undefined && s.ray_center_y_user !== null ? s.ray_center_y_user : 0;
+                    document.getElementById('ray-height').value = s.ray_height_user !== undefined && s.ray_height_user !== null ? s.ray_height_user : 1.5;
+                    document.getElementById('target-x').value = s.target_x_user !== undefined && s.target_x_user !== null ? s.target_x_user : 1.9;
+                    if (s.lenses && s.lenses.length > 0) {
+                        setLensConfigs(s.lenses);
+                    }
+                    await runTrace();
+                    return;
+                }
+            } catch(e) { /* session gone -- fall through to defaults */ }
+        }
+
+        // 4. No last session (or it was deleted) -- run default trace
+        runTrace();
+    }
+
+    startup();
+
+    // === Lens hover: dim non-hovered lenses in the display ===
+    lensContainer.addEventListener('mouseover', (e) => {
+        const section = e.target.closest('.lens-section');
+        if (!section) { hoveredLensIndex = -1; reRender(); return; }
+        // lens_index in backend results matches the DOM section index directly
+        hoveredLensIndex = parseInt(section.dataset.index);
+        reRender();
+    });
+
+    lensContainer.addEventListener('mouseout', (e) => {
+        const section = e.target.closest('.lens-section');
+        if (!section) return;
+        const related = e.relatedTarget;
+        if (related && section.contains(related)) return; // still inside same section
+        hoveredLensIndex = -1;
+        reRender();
+    });
+
+    // === Canvas right-click: display context menu ===
+    canvas.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        showContextMenu('canvas-context-menu', e.clientX, e.clientY);
+    });
+
+    // === Table copy button: copy current tab data as CSV ===
+    document.getElementById('btn-copy-table').addEventListener('click', () => {
+        const csv = generateCSVFromActiveTab();
+        if (!csv) return;
+        navigator.clipboard.writeText(csv).then(() => {
+            const btn = document.getElementById('btn-copy-table');
+            const orig = btn.textContent;
+            btn.textContent = 'Copied!';
+            setTimeout(() => { btn.textContent = orig; }, 1500);
+        }).catch(() => {
+            // Fallback: put text in a temporary textarea and select it
+            const ta = document.createElement('textarea');
+            ta.value = csv;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+        });
+    });
+
+    // === Generate CSV from the currently active tab's data ===
+    function generateCSVFromActiveTab() {
+        if (!lastResult) return '';
+        const tab = activeTab || 'final';
+        if (tab === 'final') {
+            const rays = lastResult.rays;
+            if (!rays || rays.length === 0) return '';
+            const rows = rays.map((r, i) => {
+                const deflection = (r.target_y - r.entry_y).toFixed(2);
+                return `${i + 1},${r.entry_y.toFixed(4)},${r.exit_y.toFixed(4)},${r.target_y.toFixed(4)},${deflection}`;
+            });
+            return 'Row,Entry Y,Exit Y,Target Y,Deflection\n' + rows.join('\n');
+        } else {
+            const idx = parseInt(tab.replace('lens_', ''));
+            const lensResults = lastResult.lens_results;
+            if (!lensResults || !lensResults[idx]) return '';
+            const rays = lensResults[idx].rays;
+            if (!rays || rays.length === 0) return '';
+            const rows = rays.map((r, i) => {
+                const deflection = (r.target_y - r.entry_y).toFixed(2);
+                return `${i + 1},${r.entry_y.toFixed(4)},${r.exit_y.toFixed(4)},${r.target_y.toFixed(4)},${deflection}`;
+            });
+            return 'Row,Entry Y,Exit Y,Target Y,Deflection\n' + rows.join('\n');
+        }
+    }
+    </script>
+
+    <!-- Context menus -->
+    <div class="context-menu" id="session-context-menu" style="display:none;">
+        <div class="context-menu-item" data-action="rename">Rename</div>
+        <div class="context-menu-item" data-action="clone">Clone</div>
+        <div class="context-menu-separator"></div>
+        <div class="context-menu-item danger" data-action="delete">Delete</div>
+    </div>
+    <div class="context-menu" id="canvas-context-menu" style="display:none;">
+        <div class="context-menu-item" data-action="export-png">Export as PNG</div>
+        <div class="context-menu-item" data-action="open-full">Open Full-Size</div>
+    </div>
+
+    <!-- Equation edit dialog -->
+    <div class="eq-dialog-overlay" id="eq-dialog-overlay">
+        <div class="eq-dialog">
+            <h3>Edit Equation</h3>
+            <textarea id="eq-dialog-textarea" placeholder="Enter surface equation in terms of y..."></textarea>
+            <div class="dialog-hint">Use: sin, cos, sqrt, abs, pow, exp, log. Press Ctrl+Enter to save.</div>
+            <div class="dialog-btns">
+                <button class="btn-secondary btn-ok">OK</button>
+                <button class="btn-secondary btn-cancel">Cancel</button>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

@@ -1,0 +1,17 @@
+﻿Please apply this remedy for the bug that prevents the program from accurately calculating locations and sizes of lenses.
+
+If a lens deflects one of the rays away from the horizontal, that ray will have a slope with respect to the Y dimension. Call this slope S. That slope is calculated as:
+
+S = (Y2-Y1) / (X2-X1)
+
+Where Y2 the final Y-axis position , Y1 is the initial Y-axis position, X2 the final X axis position and X1 is the initial X-axis position.  In other words, S is the rate of change in the Y axis position as we move from X1 to X2. This means for an intermediate position XL, say a lens location, we can calculate its Y position like this:
+
+YL = Y1 + S * (XL-X1)
+
+This equation provides YL, which is a ray’s Y-axis position with respect to a lens located at horizontal position XL.
+
+If you apply this calculation for each ray, the program will correctly determine whether that ray intersects with a given lens.
+
+Please apply this remedy.
+
+
