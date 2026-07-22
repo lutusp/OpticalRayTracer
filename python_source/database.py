@@ -67,7 +67,7 @@ class LensRow:
     rect_width: float = 0.65
     rect_height: float = 1.5
     auto_align: bool = True
-    mirror_mode: bool = False
+    element_type: str = "lens"
     rotation_deg: float = 0.0
 
 
@@ -141,11 +141,79 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             rect_width          REAL    NOT NULL,
             rect_height         REAL    NOT NULL,
             auto_align          INTEGER NOT NULL,
-            mirror_mode         INTEGER NOT NULL,
+            element_type        TEXT    NOT NULL DEFAULT 'lens',
             rotation_deg        REAL    NOT NULL
         )
     """)
     conn.commit()
+
+    # Migrate old schema: mirror_mode INTEGER → element_type TEXT
+    try:
+        col_info = conn.execute("PRAGMA table_info(lenses)").fetchall()
+        col_names = [c[1] for c in col_info]
+        if 'element_type' not in col_names and 'mirror_mode' in col_names:
+            # SQLite doesn't support ALTER COLUMN; recreate the table
+            rows = conn.execute("SELECT * FROM lenses").fetchall()
+            conn.execute("DROP TABLE lenses")
+            conn.execute("""
+                CREATE TABLE lenses (
+                    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name                TEXT    NOT NULL,
+                    enabled             INTEGER NOT NULL,
+                    x_offset            REAL    NOT NULL,
+                    y_offset            REAL    NOT NULL,
+                    left_surface        TEXT    NOT NULL,
+                    right_surface       TEXT    NOT NULL,
+                    a_value             REAL    NOT NULL,
+                    b_value             REAL    NOT NULL,
+                    refractive_index    REAL    NOT NULL,
+                    rect_width          REAL    NOT NULL,
+                    rect_height         REAL    NOT NULL,
+                    auto_align          INTEGER NOT NULL,
+                    element_type        TEXT    NOT NULL DEFAULT 'lens',
+                    rotation_deg        REAL    NOT NULL
+                )
+            """)
+            for r in rows:
+                mirror = bool(r[col_names.index('mirror_mode')])
+                auto_align = bool(r[col_names.index('auto_align')])
+                rotation_deg = r[col_names.index('rotation_deg')]
+                conn.execute(
+                    """INSERT INTO lenses (id, name, enabled, x_offset, y_offset,
+                       left_surface, right_surface, a_value, b_value,
+                       refractive_index, rect_width, rect_height,
+                       auto_align, element_type, rotation_deg)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8],
+                     r[9], r[10], r[11], auto_align, 'mirror' if mirror else 'lens',
+                     rotation_deg),
+                )
+            conn.commit()
+        elif 'element_type' not in col_names:
+            # DB has neither column — recreate from scratch with defaults
+            conn.execute("DROP TABLE lenses")
+            conn.execute("""
+                CREATE TABLE lenses (
+                    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name                TEXT    NOT NULL,
+                    enabled             INTEGER NOT NULL,
+                    x_offset            REAL    NOT NULL,
+                    y_offset            REAL    NOT NULL,
+                    left_surface        TEXT    NOT NULL,
+                    right_surface       TEXT    NOT NULL,
+                    a_value             REAL    NOT NULL,
+                    b_value             REAL    NOT NULL,
+                    refractive_index    REAL    NOT NULL,
+                    rect_width          REAL    NOT NULL,
+                    rect_height         REAL    NOT NULL,
+                    auto_align          INTEGER NOT NULL,
+                    element_type        TEXT    NOT NULL DEFAULT 'lens',
+                    rotation_deg        REAL    NOT NULL
+                )
+            """)
+            conn.commit()
+    except Exception:
+        pass
 
 
 def _meta_to_session(row: sqlite3.Row) -> SessionConfig:
@@ -179,7 +247,7 @@ def _row_to_lens(row: sqlite3.Row) -> LensRow:
         rect_width=row["rect_width"],
         rect_height=row["rect_height"],
         auto_align=bool(row["auto_align"]),
-        mirror_mode=bool(row["mirror_mode"]),
+        element_type=row["element_type"],
         rotation_deg=row["rotation_deg"],
     )
 
@@ -250,6 +318,8 @@ def load_lenses_by_name(name: str) -> List[LensRow]:
     path = name_to_db_path(name)
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    _init_schema(conn)
     try:
         rows = conn.execute(
             "SELECT * FROM lenses ORDER BY id"
@@ -316,7 +386,7 @@ def save_session(config: SessionConfig, lens_rows: List[LensRow]) -> str:
                 """INSERT INTO lenses (name, enabled, x_offset, y_offset,
                    left_surface, right_surface, a_value, b_value,
                    refractive_index, rect_width, rect_height,
-                   auto_align, mirror_mode, rotation_deg)
+                   auto_align, element_type, rotation_deg)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     lens.name,
@@ -327,7 +397,7 @@ def save_session(config: SessionConfig, lens_rows: List[LensRow]) -> str:
                     lens.refractive_index,
                     lens.rect_width, lens.rect_height,
                     1 if lens.auto_align else 0,
-                    1 if lens.mirror_mode else 0,
+                    lens.element_type,
                     lens.rotation_deg,
                 ),
             )
@@ -389,7 +459,7 @@ def save_default_session() -> str:
         rect_width=0.65,
         rect_height=1.5,
         auto_align=True,
-        mirror_mode=False,
+        element_type="lens",
         rotation_deg=0.0,
     )]
     save_session(config, lens_rows)

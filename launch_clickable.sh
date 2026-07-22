@@ -13,9 +13,9 @@ clear
 
 PORT="${1:-8092}"
 
-# kill off prior servers
+# kill off prior servers without script exit
 
-fuser -k $PORT/tcp
+fuser -k $PORT/tcp || true
 
 echo "Starting Ray Tracer on http://localhost:${PORT}"
 echo "Press Ctrl+C to stop."

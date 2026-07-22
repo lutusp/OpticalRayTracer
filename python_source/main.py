@@ -53,16 +53,25 @@ def _serialize_ray(rp) -> dict:
             tir_point = (tx, ty)
     return {
         "color": rp.color,
-        "entry_y": 0.0 if not math.isfinite(rp.entry_y) else rp.entry_y,
-        "exit_y": 0.0 if not math.isfinite(rp.exit_y) else rp.exit_y,
-        "entry_x": 0.0 if not math.isfinite(rp.entry_x) else rp.entry_x,
-        "exit_x": 0.0 if not math.isfinite(rp.exit_x) else rp.exit_x,
-        "target_y": 0.0 if not math.isfinite(rp.target_y) else rp.target_y,
-        "path": [
-            (0.0, 0.0) if (not math.isfinite(px) or not math.isfinite(py))
-            else (px, py)
-            for px, py in rp.path
-        ],
+        # User-space values (dataclass fields are now user-space)
+        "entry_y_user": round(rp.entry_y, 6) if math.isfinite(rp.entry_y) else 0.0,
+        "exit_y_user": round(rp.exit_y, 6) if math.isfinite(rp.exit_y) else 0.0,
+        "entry_x_user": round(rp.entry_x, 6) if math.isfinite(rp.entry_x) else 0.0,
+        "exit_x_user": round(rp.exit_x, 6) if math.isfinite(rp.exit_x) else 0.0,
+        "target_y_user": round(rp.target_y, 6) if math.isfinite(rp.target_y) else 0.0,
+        "target_x_user": round(rp.target_x, 6) if math.isfinite(rp.target_x) else 0.0,
+        "exit_x_user": rp._exit_x if hasattr(rp, '_exit_x') and math.isfinite(rp._exit_x) else rp.exit_x,
+        "exit_y_user": rp._exit_y if hasattr(rp, '_exit_y') and math.isfinite(rp._exit_y) else rp.exit_y,
+        "entry_angle": round(rp.entry_angle, 2) if math.isfinite(rp.entry_angle) else 0.0,
+        "target_angle": round(rp.target_angle, 2) if math.isfinite(rp.target_angle) else 0.0,
+        # Display-space values for canvas rendering
+        "entry_y": rp._disp_entry_y if hasattr(rp, '_disp_entry_y') and math.isfinite(rp._disp_entry_y) else 0.0,
+        "exit_y": rp._disp_exit_y if hasattr(rp, '_disp_exit_y') and math.isfinite(rp._disp_exit_y) else 0.0,
+        "entry_x": rp._disp_entry_x if hasattr(rp, '_disp_entry_x') and math.isfinite(rp._disp_entry_x) else 0.0,
+        "exit_x": rp._disp_exit_x if hasattr(rp, '_disp_exit_x') and math.isfinite(rp._disp_exit_x) else 0.0,
+        "target_y": rp._disp_target_y if hasattr(rp, '_disp_target_y') and math.isfinite(rp._disp_target_y) else 0.0,
+        "target_x": rp._disp_target_x if hasattr(rp, '_disp_target_x') and math.isfinite(rp._disp_target_x) else 0.0,
+        "path": rp._disp_path if hasattr(rp, '_disp_path') else rp.path,
         "stopped_by_tir": rp.stopped_by_tir,
         "tir_point": tir_point,
         "reached_target": rp.reached_target,
@@ -103,7 +112,7 @@ def _lens_dict_to_config(d: dict) -> LensConfig:
         rect_width=d.get("rect_width", 0.65),
         rect_height=d.get("rect_height", 1.5),
         auto_align=d.get("auto_align", True),
-        mirror_mode=d.get("mirror_mode", False),
+        element_type=d.get("element_type", "lens"),
         rotation_deg=d.get("rotation_deg", 0.0),
     )
 
@@ -148,7 +157,7 @@ def api_trace(
             rect_width=rect_width,
             rect_height=rect_height,
             auto_align=True,
-            mirror_mode=False,
+            element_type="lens",
             rotation_deg=0.0,
         )]
 
@@ -158,7 +167,6 @@ def api_trace(
             ray_count=ray_count,
             display_width=display_width,
             display_height=display_height,
-            target_x_user=target_x_user,
             ray_center_y_user=ray_center_y_user,
             ray_height_user=ray_height_user,
             convergence_angle_deg=convergence_angle_deg,
@@ -221,7 +229,7 @@ def api_list_sessions():
                 "rect_width": lens.rect_width,
                 "rect_height": lens.rect_height,
                 "auto_align": lens.auto_align,
-                "mirror_mode": lens.mirror_mode,
+                "element_type": lens.element_type,
                 "rotation_deg": lens.rotation_deg,
             })
         result.append({
@@ -280,7 +288,7 @@ def api_save_session(
                 rect_width=ld.get("rect_width", 0.65),
                 rect_height=ld.get("rect_height", 1.5),
                 auto_align=ld.get("auto_align", True),
-                mirror_mode=ld.get("mirror_mode", False),
+                element_type=ld.get("element_type", "lens"),
                 rotation_deg=ld.get("rotation_deg", 0.0),
             )
             for i, ld in enumerate(raw)
@@ -300,7 +308,7 @@ def api_save_session(
             rect_width=rect_width,
             rect_height=rect_height,
             auto_align=True,
-            mirror_mode=False,
+            element_type="lens",
             rotation_deg=0.0,
         )]
 
@@ -309,7 +317,6 @@ def api_save_session(
         ray_count=ray_count,
         ray_center_y_user=ray_center_y_user,
         ray_height_user=ray_height_user,
-        target_x_user=target_x_user,
         convergence_angle_deg=convergence_angle_deg,
         tilt_angle_deg=tilt_angle_deg,
         display_width=display_width,
@@ -343,7 +350,7 @@ def api_load_session(session_name: str):
             "rect_width": lens.rect_width,
             "rect_height": lens.rect_height,
             "auto_align": lens.auto_align,
-            "mirror_mode": lens.mirror_mode,
+            "element_type": lens.element_type,
             "rotation_deg": lens.rotation_deg,
         })
 

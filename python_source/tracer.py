@@ -76,7 +76,7 @@ class LensConfig:
     rect_width: float = 0.01     # user-space width
     rect_height: float = 1.5     # user-space height
     auto_align: bool = True      # snap curve endpoints to body edges
-    mirror_mode: bool = False    # reflect rays like a mirror instead of refracting
+    element_type: str = 'lens'   # 'lens', 'mirror', or 'sink'
     rotation_deg: float = 0.0    # Z-axis rotation of the lens in degrees
 
     def build(self) -> "Lens":
@@ -165,15 +165,20 @@ class LensConfig:
 class RayPath:
     """The traced path of a single ray (user-space coordinates)."""
     color: str = ""
-    entry_y: float = 0.0          # y where ray entered the lens (user space)
-    exit_y: float = 0.0           # y where ray exited the lens (user space)
-    entry_x: float = 0.0          # x where ray entered the lens (user space)
-    exit_x: float = 0.0           # x where ray exited the lens (user space)
-    target_y: float = 0.0         # y where ray landed on target (user space)
-    path: list[tuple[float, float]] = field(default_factory=list)  # (x, y) user-space
+    entry_x: float = 0.0          # user-space x where ray entered the lens
+    entry_y: float = 0.0          # user-space y where ray entered the lens
+    exit_x: float = 0.0           # user-space x where ray exited the lens
+    exit_y: float = 0.0           # user-space y where ray exited the lens
+    target_x: float = 0.0         # user-space x of target plane
+    target_y: float = 0.0         # user-space y where ray landed on target
+    path: list[tuple[float, float]] = field(default_factory=list)  # user-space (x, y)
     tir_point: Optional[tuple[float, float]] = None  # (display_x, display_y) of TIR point
     reached_target: bool = False  # True if ray intentionally stopped at target
     stopped_by_tir: bool = False  # True if ray was terminated by TIR (not boundary exit)
+    entry_angle: float = 0.0      # compass angle of initial direction (degrees)
+    target_angle: float = 0.0     # compass angle at target (degrees); 0=up, 90=right, 180=down
+    _exit_x: float = 0.0          # actual exit point (boundary if ray goes off-screen)
+    _exit_y: float = 0.0
 
 
 @dataclass
@@ -259,8 +264,9 @@ class TraceResult:
     display_height: float = 0.0
     # Per-lens intermediate results (display-space)
     lens_results: list[dict] = field(default_factory=list)
-    # Final target info (display-space)
+    # Display boundary position (user-space limits rendered in display coords)
     target_x: float = 0.0
+    target_y: float = 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -270,6 +276,18 @@ class TraceResult:
 def ray_color(index: int, total: int) -> str:
     """Return a green RGB string for all rays."""
     return "rgb(0,200,0)"
+
+
+def _compass_angle(dx: float, dy: float) -> float:
+    """Convert a user-space direction vector to compass angle (degrees).
+
+    Compass convention: 0° = up (+y), 90° = right (+x), 180° = down (-y),
+    270° = left (-x).
+    """
+    angle_rad = math.atan2(dx, dy)   # atan2(right, up)
+    angle_deg = math.degrees(angle_rad)
+    # Normalize to [0, 360)
+    return angle_deg % 360
 
 
 # ---------------------------------------------------------------------------
@@ -306,11 +324,15 @@ def generate_rays(
     """
     if count <= 0:
         return []
-    spacing = (user_y_max - user_y_min) / (count + 1)
-    positions = [
-        (start_x, user_y_min + spacing * (i + 1))
-        for i in range(count)
-    ]
+    # Distribute rays evenly so the span from first to last equals user_y_max - user_y_min
+    if count == 1:
+        positions = [(start_x, (user_y_max + user_y_min) / 2)]
+    else:
+        spacing = (user_y_max - user_y_min) / (count - 1)
+        positions = [
+            (start_x, user_y_max - spacing * i)
+            for i in range(count)
+        ]
     tilt_rad = math.radians(tilt_angle_deg)
     if abs(convergence_angle_deg) < 1e-12:
         # No fan — all rays tilted together, direction = (cos(tilt), sin(tilt))
@@ -390,7 +412,6 @@ def _trace_single_ray_unified(
     lens_indices: List[int],  # original index for each enabled lens
     ray_idx: int,
     ray_total: int,
-    target_x_user: float = 1.9,
 ) -> tuple:
     """
     Unified ray tracer: direction-agnostic collision loop.
@@ -408,7 +429,11 @@ def _trace_single_ray_unified(
     current_pos = ray_start
     current_dir = initial_dir
     target_y = ray_start[1]
-    per_lens_hits: list[dict] = []  # ordered list of {lens_si, entry_x, entry_y, exit_x, exit_y, path_so_far}
+    first_entry_x = None
+    first_entry_y = None
+    per_lens_hits: list[dict] = []  # ordered list of {lens_si, entry_x, entry_y, exit_x, exit_y, entry_dir, exit_dir}
+    entry_angle_deg = _compass_angle(initial_dir[0], initial_dir[1])
+    target_angle_deg = entry_angle_deg  # default: same as entry
     stopped_by_tir = False
     reached_target = False
     entry_y = 0.0
@@ -433,7 +458,7 @@ def _trace_single_ray_unified(
         # off their surface regardless of which side the ray approaches from.
         # The inside-body check is only meaningful for refractive lenses where
         # the ray's position inside the lens material affects refraction direction.
-        if cfg.enabled and not cfg.mirror_mode and _is_inside_body(
+        if cfg.enabled and cfg.element_type != 'mirror' and _is_inside_body(
             current_pos[0], current_pos[1], lens, cx, cy,
             y_bot, y_top, cfg.rotation_deg,
         ):
@@ -451,7 +476,7 @@ def _trace_single_ray_unified(
             if not cfg.enabled:
                 continue
             # Zero-size mirrors are invisible — they block nothing.
-            if cfg.mirror_mode and abs(cfg.rect_width) < 1e-12 and abs(cfg.rect_height) < 1e-12:
+            if cfg.element_type == 'mirror' and abs(cfg.rect_width) < 1e-12 and abs(cfg.rect_height) < 1e-12:
                 continue
             # Quick bounding-box cull: if the ray is heading in the
             # positive-x direction, skip lenses whose right edge is
@@ -495,42 +520,16 @@ def _trace_single_ray_unified(
                 # Reject such hits: a ray whose global y is far from the lens
                 # center cy should not hit a small mirror, even if the rotated
                 # surface happens to cross that y within the local body extent.
-                if cfg.mirror_mode and abs(cfg.rotation_deg) > 1e-9:
+                if cfg.element_type == 'mirror' and abs(cfg.rotation_deg) > 1e-9:
                     half_h = abs(cfg.rect_height) / 2.0
                     cy = cfg.y_offset
                     if abs(y - cy) > half_h + 1e-10:
                         continue
                 all_candidates.append((t, x, y, si, surface))
 
-        # Add target plane collision — direction-aware.
-        # If ray goes right (dx > 0), target is at target_x_user.
-        # If ray goes left (dx < 0), target is at USER_X_MIN.
-        # For vertical rays, extend to top/bottom edge.
+        # No target plane — rays exit through display boundaries
         # Skip target plane when the ray is inside a mirror-mode lens
         # so it can bounce freely before exiting.
-        inside_any_mirror = any(
-            cfg.mirror_mode and state[si][0]
-            for si, (cfg, _) in enumerate(zip(lens_configs, lens_bounds))
-        )
-
-        if not inside_any_mirror:
-            if abs(dx) > 1e-12:
-                if dx > 0:
-                    target_x = target_x_user
-                else:
-                    target_x = USER_X_MIN
-            else:
-                target_x = target_x_user  # vertical: use default
-
-            target_hit = find_target_plane_collision(
-                origin=current_pos,
-                direction=current_dir,
-                target_x=target_x,
-            )
-            if target_hit is not None:
-                t, tx, ty = target_hit
-                all_candidates.append((t, tx, ty, -1, 'target'))
-
         if not all_candidates:
             # No collision with any object — ray goes offscreen
             break
@@ -543,6 +542,7 @@ def _trace_single_ray_unified(
 
         if surface_name == 'target':
             target_y = y
+            target_angle_deg = _compass_angle(current_dir[0], current_dir[1])
             reached_target = True
             break
 
@@ -553,7 +553,7 @@ def _trace_single_ray_unified(
         
         normal = _compute_normal(surface_name, x, y, cx, cy, cfg.rotation_deg, lens)
 
-        if cfg.mirror_mode:
+        if cfg.element_type == 'mirror':
             new_dir = reflect(current_dir, normal)
             if new_dir == (0.0, 0.0):
                 raise ValueError(
@@ -563,11 +563,20 @@ def _trace_single_ray_unified(
             inside = state[lens_si][0]
             entry_y, exit_y = y, y
             entry_x, exit_x = x, x
+            # Track the first mirror hit point so the frontend can map
+            # per-lens mirror rays back to the full ray entry point.
+            if first_entry_x is None:
+                entry_x = x
+                entry_y = y
+                first_entry_x = x
+                first_entry_y = y
             if not inside:
                 # Reflected off outside — instant entry+exit
                 per_lens_hits.append({
                     'lens_si': lens_si, 'entry_x': x, 'entry_y': y,
                     'exit_x': x, 'exit_y': y,
+                    'entry_dir': current_dir,
+                    'exit_dir': new_dir,
                 })
             else:
                 # Reflected off inside — start an internal bounce pass
@@ -575,6 +584,8 @@ def _trace_single_ray_unified(
                 per_lens_hits.append({
                     'lens_si': lens_si, 'entry_x': x, 'entry_y': y,
                     'exit_x': None, 'exit_y': None,
+                    'entry_dir': current_dir,
+                    'exit_dir': None,
                 })
             # Advance past collision — move slightly in the reflected direction
             # to avoid self-intersection on the next iteration.
@@ -588,6 +599,28 @@ def _trace_single_ray_unified(
             current_dir = new_dir
             continue
 
+        if cfg.element_type == 'sink':
+            # Sink absorbs the ray — stop tracing this ray
+            reached_target = True  # prevents boundary extension after the loop
+            entry_y = state[lens_si][1] if state[lens_si][0] else y
+            entry_x = state[lens_si][2] if state[lens_si][0] else x
+            # Ensure first_entry_x/y is set (sink may be the first collision)
+            if first_entry_x is None:
+                entry_x = x
+                entry_y = y
+                first_entry_x = x
+                first_entry_y = y
+            target_y = y  # ray stops at the sink entry point
+            target_angle_deg = _compass_angle(current_dir[0], current_dir[1])
+            # Record per-lens hit for the sink tab
+            per_lens_hits.append({
+                'lens_si': lens_si, 'entry_x': x, 'entry_y': y,
+                'exit_x': x, 'exit_y': y,
+                'entry_dir': current_dir,
+                'exit_dir': current_dir,
+            })
+            break
+
         # Refraction
         inside = state[lens_si][0]
         if inside:
@@ -595,21 +628,23 @@ def _trace_single_ray_unified(
             new_dir = snells_law(lens.refractive_index, 1.0, current_dir, normal)
             if new_dir == (0.0, 0.0):
                 # TIR at exit
-                exit_y, exit_x = y, x
+                exit_x, exit_y = x, y
                 stopped_by_tir = True
                 # Finalize the in-progress per-lens record (search all, not just last)
                 for h in per_lens_hits:
                     if h['lens_si'] == lens_si and h['exit_x'] is None:
                         h['exit_x'] = x
                         h['exit_y'] = y
+                        h['tir'] = True
                         break
                 break
-            entry_y, entry_x = state[lens_si][1], state[lens_si][2]
+            exit_x, exit_y = x, y
             # Finalize the per-lens record (search all, not just last)
             for h in per_lens_hits:
                 if h['lens_si'] == lens_si and h['exit_x'] is None:
                     h['exit_x'] = x
                     h['exit_y'] = y
+                    h['exit_dir'] = new_dir
                     break
             state[lens_si] = [False, x, y]
         else:
@@ -617,19 +652,30 @@ def _trace_single_ray_unified(
             new_dir = snells_law(1.0, lens.refractive_index, current_dir, normal)
             if new_dir == (0.0, 0.0):
                 # TIR at entry
-                entry_y, entry_x = y, x
-                exit_y, exit_x = y, x
+                entry_x, entry_y = x, y
+                exit_x, exit_y = x, y
                 per_lens_hits.append({
                     'lens_si': lens_si, 'entry_x': x, 'entry_y': y,
                     'exit_x': x, 'exit_y': y,
+                    'entry_dir': current_dir,
+                    'exit_dir': current_dir,
+                    'tir': True,
                 })
                 stopped_by_tir = True
                 break
             state[lens_si] = [True, x, y]
+            # Record the first entry point for the final ray summary
+            if first_entry_x is None:
+                entry_x = x
+                entry_y = y
+                first_entry_x = x
+                first_entry_y = y
             # Start a new per-lens record
             per_lens_hits.append({
                 'lens_si': lens_si, 'entry_x': x, 'entry_y': y,
                 'exit_x': None, 'exit_y': None,
+                'entry_dir': current_dir,
+                'exit_dir': None,
             })
 
         # Advance past collision — update position and direction
@@ -642,13 +688,27 @@ def _trace_single_ray_unified(
     # If the ray never reached the target (exited the loop without a hit)
     # and was NOT stopped by TIR, extend it to the user-space display
     # boundary in its current direction.
+    boundary_exit = None
     if not reached_target and not stopped_by_tir and full_path:
-        exit_point = ray_display_boundary_exit(
+        boundary_exit = ray_display_boundary_exit(
             current_pos, current_dir,
             x_min=USER_X_MIN, x_max=USER_X_MAX,
             y_min=USER_Y_MIN, y_max=USER_Y_MAX,
         )
-        full_path.append(exit_point)
+        full_path.append(boundary_exit)
+
+    # Use the actual exit point as target if the ray never reached the
+    # Use the actual boundary exit point as the target if the ray never
+    # reached a sink (e.g., it went off a boundary).
+    if boundary_exit is not None:
+        final_target_x = boundary_exit[0]
+        final_target_y = boundary_exit[1]
+    elif reached_target:
+        final_target_x = entry_x
+        final_target_y = entry_y
+    else:
+        final_target_x = USER_X_MAX if dx > 0 else USER_X_MIN
+        final_target_y = ray_start[1]
 
     full_ray = RayPath(
         color=color,
@@ -656,10 +716,15 @@ def _trace_single_ray_unified(
         exit_y=exit_y,
         entry_x=entry_x,
         exit_x=exit_x,
-        target_y=target_y,
         path=full_path,
         reached_target=reached_target,
         stopped_by_tir=stopped_by_tir,
+        entry_angle=entry_angle_deg,
+        target_angle=target_angle_deg,
+        target_x=final_target_x,
+        target_y=final_target_y,
+        _exit_x=boundary_exit[0] if boundary_exit else exit_x,
+        _exit_y=boundary_exit[1] if boundary_exit else exit_y,
     )
 
     # Convert per-lens hit records to RayPath objects
@@ -677,7 +742,44 @@ def _trace_single_ray_unified(
             rp.entry_x = hit['entry_x']
             rp.exit_y = hit['exit_y']
             rp.exit_x = hit['exit_x']
+            entry_dir = hit.get('entry_dir')
+            exit_dir = hit.get('exit_dir')
+            rp.entry_angle = _compass_angle(entry_dir[0], entry_dir[1]) if entry_dir else 0.0
+            rp.target_angle = _compass_angle(exit_dir[0], exit_dir[1]) if exit_dir else 0.0
+            if hit.get('tir'):
+                rp.stopped_by_tir = True
             per_lens_paths[si].append(rp)
+
+    # Assign "next hit" targets: use the global hit sequence.
+    # The per_lens_hits list is in chronological order.
+    # For each hit that has an exit, find the NEXT hit (skipping
+    # the same entry if it's the same pass continuing).
+    # For each RayPath pass, match it to its hit and assign target.
+    for si, path_list in per_lens_paths.items():
+        # Build hit index for this lens: list of (global_hit_index, hit) for hits belonging to this lens
+        lens_hits = [(pi, h) for pi, h in enumerate(per_lens_hits) if h['lens_si'] == si]
+        # Each pass in path_list corresponds to a hit in lens_hits
+        for pass_idx, (hit_pi, hit) in enumerate(lens_hits):
+            if pass_idx >= len(path_list):
+                break
+            rp = path_list[pass_idx]
+            if hit['exit_x'] is None or hit.get('tir'):
+                # TIR — no exit, target = same as entry
+                rp.target_x = hit['entry_x']
+                rp.target_y = hit['entry_y']
+                continue
+            # Find the next hit after this one in the global sequence
+            next_found = False
+            for nh_pi, nh in enumerate(per_lens_hits):
+                if nh_pi <= hit_pi:
+                    continue
+                rp.target_x = nh['entry_x']
+                rp.target_y = nh['entry_y']
+                next_found = True
+                break
+            if not next_found:
+                rp.target_x = full_ray.target_x
+                rp.target_y = full_ray.target_y
 
     # Return dict mapping sorted lens index to list of RayPaths (one per pass)
     return full_ray, {si: per_lens_paths.get(si, []) for si in range(num_enabled)}
@@ -692,7 +794,6 @@ def run_trace(
     ray_count: int = 20,
     display_width: float = 800.0,
     display_height: float = 400.0,
-    target_x_user: float = 1.9,
     ray_center_y_user: float = 0.0,
     ray_height_user: float = 1.5,
     convergence_angle_deg: float = 0.0,
@@ -706,7 +807,6 @@ def run_trace(
         ray_count: Number of parallel horizontal rays to trace.
         display_width: Canvas width in pixels (only used for output conversion).
         display_height: Canvas height in pixels (only used for output conversion).
-        target_x_user: User-space x position of the target plane (default +1.9).
         ray_center_y_user: User-space vertical center of the ray bundle.
         ray_height_user: User-space total height of the ray bundle.
         convergence_angle_deg: Fan angle in degrees. Positive = diverging,
@@ -734,15 +834,14 @@ def run_trace(
     configs_sorted = [lenses[i] for i in sorted_lens_order]
 
     # Ray start in user space (5% from left edge)
-    ray_start_x = USER_X_MIN + 0.05
+    ray_start_x = USER_X_MIN
 
     # Ray y-range is user-controlled, independent of lenses
     ray_y_bot = ray_center_y_user - ray_height_user / 2.0
     ray_y_top = ray_center_y_user + ray_height_user / 2.0
 
-    # Clamp ray range to user-space bounds
-    ray_y_bot = max(ray_y_bot, USER_Y_MIN)
-    ray_y_top = min(ray_y_top, USER_Y_MAX)
+    # Ray range may exceed user-space bounds — rays beyond the edges
+    # simply miss all lenses and continue off-screen.  No clamping.
 
     # --- Generate rays in user space, at user-specified y-range ---
     ray_starts = generate_rays(ray_count, start_x=ray_start_x,
@@ -774,7 +873,7 @@ def run_trace(
             start_pos, init_dir,
             lens_objects_sorted, configs_sorted,
             lens_bounds, sorted_lens_order,
-            i, ray_count, target_x_user,
+            i, ray_count,
         )
         full_rays.append(full_ray)
         for li, lr_list in lens_paths_dict.items():
@@ -796,19 +895,38 @@ def run_trace(
     def to_display_x(x: float) -> float:
         return user_x_to_display(x, display_left, display_right)
 
-    # Convert full ray paths
+    # Convert full ray paths: add display-space attributes for canvas rendering
+    # while keeping user-space values on the object for the API table.
     display_rays = []
     for rp in full_rays:
         drp = RayPath()
         drp.color = rp.color
         drp.path = [to_display(px, py) for px, py in rp.path]
-        drp.entry_y = to_display_y(rp.entry_y)
-        drp.exit_y = to_display_y(rp.exit_y)
-        drp.entry_x = to_display_x(rp.entry_x)
-        drp.exit_x = to_display_x(rp.exit_x)
-        drp.target_y = to_display_y(rp.target_y)
+        drp.entry_x = rp.entry_x
+        drp.entry_y = rp.entry_y
+        drp.exit_x = rp.exit_x
+        drp.exit_y = rp.exit_y
+        drp.target_x = rp.target_x
+        drp.target_y = rp.target_y
+        drp._lens_target_x = getattr(rp, '_lens_target_x', rp.target_x)
+        drp._lens_target_y = getattr(rp, '_lens_target_y', rp.target_y)
         drp.reached_target = rp.reached_target
         drp.stopped_by_tir = rp.stopped_by_tir
+        drp.entry_angle = rp.entry_angle
+        drp.target_angle = rp.target_angle
+        drp._exit_x = getattr(rp, '_exit_x', rp.exit_x)
+        drp._exit_y = getattr(rp, '_exit_y', rp.exit_y)
+        # User-space values (for frontend buildRayIdxMap matching)
+        drp.entry_x_user = rp.entry_x
+        drp.entry_y_user = rp.entry_y
+        # Display-space versions for canvas rendering
+        drp._disp_entry_x = to_display_x(rp.entry_x)
+        drp._disp_entry_y = to_display_y(rp.entry_y)
+        drp._disp_exit_x = to_display_x(rp.exit_x)
+        drp._disp_exit_y = to_display_y(rp.exit_y)
+        drp._disp_target_x = to_display_x(rp.target_x)
+        drp._disp_target_y = to_display_y(rp.target_y)
+        drp._disp_path = drp.path  # already in display space
         # If ray was terminated by TIR, mark the TIR exit point for the frontend.
         # Rays that exit at the display boundary (not TIR) have no tir_point.
         if rp.stopped_by_tir and rp.path:
@@ -900,6 +1018,7 @@ def run_trace(
         dlr = {
             "lens_index": orig_idx,
             "lens_name": lc.name or f"Lens {orig_idx + 1}",
+            "element_type": lc.element_type,
             "x_offset_display": to_display_x(lc.x_offset),
             "rect_left": to_display_x(rect_left_u),
             "rect_right": to_display_x(rect_right_u),
@@ -920,20 +1039,36 @@ def run_trace(
                     "exit_y": to_display_y(r.exit_y),
                     "entry_x": to_display_x(r.entry_x),
                     "exit_x": to_display_x(r.exit_x),
+                    "target_x": to_display_x(r.target_x),
                     "target_y": to_display_y(r.target_y),
                     "path": [to_display(px, py) for px, py in r.path],
+                    "entry_angle": round(r.entry_angle, 2),
+                    "target_angle": round(r.target_angle, 2),
+                    # User-space values for analysis
+                    "entry_x_user": r.entry_x,
+                    "entry_y_user": r.entry_y,
+                    "exit_x_user": r.exit_x,
+                    "exit_y_user": r.exit_y,
+                    "target_x_user": r.target_x,
+                    "target_y_user": r.target_y,
+                    "stopped_by_tir": r.stopped_by_tir,
                 }
                 for r_list in rays_at_lens for r in r_list
             ],
         }
         display_lens_results.append(dlr)
 
-    target_x_d = to_display_x(target_x_user)
+    # Sort lens results by original dialog index (left-to-right sorting was for tracing only)
+    display_lens_results.sort(key=lambda d: d['lens_index'])
 
+    # Target X/Y for display: the display boundary (USER_X_MAX -> x = 2.0)
+    target_x_d = user_x_to_display(USER_X_MAX, display_left, display_right)
+    target_y_d = user_y_to_display(USER_Y_MAX, display_top, display_bottom)
     return TraceResult(
         rays=display_rays,
         display_width=display_width,
         display_height=display_height,
         lens_results=display_lens_results,
         target_x=target_x_d,
+        target_y=target_y_d,
     )

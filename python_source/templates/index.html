@@ -40,7 +40,7 @@
             flex-shrink: 0;
         }
         .sidebar-content {
-            flex: 1; overflow-y: auto; overflow-x: visible; padding: 12px 2px 12px 16px;
+            flex: 1; overflow-y: auto; overflow-x: visible; padding: 0 2px 12px 16px;
         }
         .sidebar-content::-webkit-scrollbar { width: 15px; }
         .sidebar-content::-webkit-scrollbar-thumb { background: #1a4a8a; border-radius: 5px; border: 2px solid #0f3460; }
@@ -108,6 +108,9 @@
         .target-body-wrap td {
             padding: 3px 8px; border-bottom: 1px solid #0f346022;
         }
+        .target-body-wrap tbody tr {
+            cursor: pointer;
+        }
 
         /* === Form elements === */
         label {
@@ -159,10 +162,10 @@
             font-size: 0.9rem; font-weight: 600; color: #e0e0e0;
             flex: 1;
         }
-        .lens-header .toggle-arrow {
+        .toggle-arrow {
             font-size: 0.7rem; color: #888; transition: transform 0.15s;
         }
-        .lens-header .toggle-arrow.expanded { transform: rotate(90deg); }
+        .toggle-arrow.expanded { transform: rotate(90deg); }
         .lens-body {
             padding: 8px 10px; display: none;
             background: #16213e;
@@ -286,6 +289,15 @@
         .session-box-body { }
         .session-box-body.collapsed { display: none; }
         .session-scroll { max-height: 180px; overflow-y: auto; padding: 8px 10px; }
+        .session-scroll::-webkit-scrollbar { width: 10px; }
+        .session-scroll::-webkit-scrollbar-thumb { background: #1a4a8a; border-radius: 5px; border: 2px solid #5a4a20; }
+        .session-scroll::-webkit-scrollbar-track { background: #5a4a20; }
+        .target-body-wrap::-webkit-scrollbar { width: 10px; }
+        .target-body-wrap::-webkit-scrollbar-thumb { background: #1a4a8a; border-radius: 5px; border: 2px solid #0f3460; }
+        .target-body-wrap::-webkit-scrollbar-track { background: #0f3460; }
+        /* Firefox */
+        * { scrollbar-width: thin; scrollbar-color: #1a4a8a #0f3460; }
+        .session-scroll { scrollbar-color: #1a4a8a #5a4a20; }
         .session-list {
             margin-bottom: 0;
             background: transparent; border: none; border-radius: 0;
@@ -349,6 +361,38 @@
         .context-menu-separator {
             height: 1px; background: #0f3460; margin: 4px 0;
         }
+
+        /* Radio button accent colors */
+        input[type="radio"][value="lens"] { accent-color: #64b4ff; }
+        input[type="radio"][value="mirror"] { accent-color: #ffdc32; }
+        input[type="radio"][value="sink"] { accent-color: #ff5050; }
+
+        /* Tooltip */
+        .tooltip { position: relative; cursor: help; color: #ff5050; font-weight: bold; }
+        .tooltip-text {
+            visibility: hidden;
+            background: #1a1a3a;
+            color: #e0e0e0;
+            text-align: left;
+            padding: 6px 10px;
+            border-radius: 4px;
+            border: 1px solid #3a3a6a;
+            font-size: 0.75rem;
+            font-weight: normal;
+            position: absolute;
+            z-index: 100;
+            bottom: 125%;
+            left: 50%;
+            transform: translateX(-50%);
+            white-space: nowrap;
+            opacity: 0;
+            transition: opacity 0.2s;
+            pointer-events: none;
+            line-height: 1.4;
+        }
+        .tooltip:hover .tooltip-text { visibility: visible; opacity: 1; }
+
+
     </style>
 </head>
 <body>
@@ -358,6 +402,18 @@
             <div class="sidebar-header">Optical Ray Tracer</div>
 
             <div class="sidebar-content">
+                <!-- Action buttons -->
+                <div class="action-box">
+                    <div class="btn-row">
+                        <button class="btn-primary" id="btn-run" style="flex:1">Run Trace <span style="opacity:0.6;font-size:0.75em">[R]</span></button>
+                    </div>
+                    <div id="status"></div>
+
+                    <div class="btn-row" style="margin-top:6px;">
+                        <button class="btn-reset" id="btn-reset-all">Reset All</button>
+                    </div>
+                </div>
+
                 <!-- Session management -->
                 <div class="session-box">
                     <div class="session-box-header" id="session-box-header">
@@ -366,17 +422,17 @@
                     </div>
                     <div class="session-box-body" id="session-box-body">
                         <div class="session-scroll">
-                            <label for="session-name">Session Name</label>
-                            <input type="text" id="session-name" placeholder="My session">
-                            <div class="btn-row">
-                                <button class="btn-secondary" id="btn-save">Save</button>
+                            <div class="field-row" style="align-items:center;">
+                                <input type="text" id="session-name" placeholder="My session" style="flex:1;text-align:left;" title="Active Session">
+                                <button class="btn-secondary btn-small" id="btn-save" style="flex-shrink:0;">Save</button>
                             </div>
+                            <hr style="border:none;border-top:1px solid #5a4a20;margin:8px 0;">
                             <div id="session-list"></div>
                         </div>
                     </div>
                 </div>
 
-                <!-- Ray Controls — here so sessions appear first -->
+                <!-- Ray/Target Controls -->
                 <div class="ray-controls-box">
                     <div class="ray-controls-header" id="ray-controls-header" style="cursor:pointer; user-select:none; display:flex; align-items:center; gap:6px; padding:6px 0;">
                         <div class="box-title" style="flex:1; margin:0;">Ray/Target Controls</div>
@@ -422,26 +478,17 @@
                     </div>
                 </div>
 
-                <!-- Action buttons -->
-                <div class="action-box">
-                    <div class="box-title">Actions</div>
-
-                    <div class="btn-row">
-                        <button class="btn-primary" id="btn-run" style="flex:1">Run Trace <span style="opacity:0.6;font-size:0.75em">[R]</span></button>
+                <!-- Optical elements -->
+                <div class="lens-section" id="lens-section-box">
+                    <div class="lens-header" id="lens-section-header">
+                        <span class="lens-label" style="flex:1;">Optical elements</span>
+                        <button class="btn-secondary btn-small" id="btn-add-lens" style="padding:2px 12px;font-size:0.75rem;">Add</button>
+                        <span class="toggle-arrow" id="lens-section-arrow">▼</span>
                     </div>
-                    <div id="status"></div>
-
-                    <div class="btn-row" style="margin-top:6px;">
-                        <button class="btn-reset" id="btn-reset-all">Reset All</button>
-                    </div>
-
-                    <div class="btn-row" style="margin-top:6px;">
-                        <button class="btn-add" id="btn-add-lens" style="width:100%">+ Add Lens</button>
+                    <div class="lens-body open" id="lens-section-body">
+                        <div id="lens-container"></div>
                     </div>
                 </div>
-
-                <!-- Lens sections -->
-                <div id="lens-container"></div>
             </div>
         </div>
 
@@ -460,14 +507,17 @@
                         <thead>
                             <tr>
                                 <th>#</th>
+                                <th>Entry X</th>
                                 <th>Entry Y</th>
+                                <th>Exit X</th>
                                 <th>Exit Y</th>
+                                <th>Target X</th>
                                 <th>Target Y</th>
-                                <th>Deflection</th>
+                                <th>Deflection Angle</th>
                             </tr>
                         </thead>
                         <tbody id="target-body">
-                            <tr><td colspan="5" style="text-align:center;color:#888;">Run a trace to see results</td></tr>
+                            <tr><td colspan="8" style="text-align:center;color:#888;">Run a trace to see results</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -486,6 +536,19 @@
     const targetBody = document.getElementById('target-body');
     const targetBodyWrap = document.getElementById('target-body-wrap');
 
+    // Click handler for table rows (event delegation)
+    targetBody.addEventListener('click', function(e) {
+        var tr = e.target.closest('tr');
+
+        var idx = parseInt(tr.getAttribute('data-ray'));
+
+
+        if (idx >= 0) {
+            window._selectedRayIndex = idx;
+            window._highlightAndRender(lastResult);
+        }
+    });
+
     // === Canvas sizing ===
     // Read canvas display dimensions directly (not internal resolution).
     // These are the actual pixel dimensions the browser is drawing at.
@@ -494,12 +557,24 @@
         return { w: Math.floor(rect.width), h: Math.floor(rect.height) };
     }
 
+    const ASPECT = 16 / 9;  // 1.777777778
     function resizeCanvas() {
-        const { w, h } = getCanvasDisplaySize();
-        if (w > 0 && h > 0 && (canvas.width !== w || canvas.height !== h)) {
-            // Set internal resolution to match CSS display size
-            canvas.width = w;
-            canvas.height = h;
+        const wrapper = canvas.parentElement;
+        const wrapRect = wrapper.getBoundingClientRect();
+        const availW = wrapRect.width;
+        const availH = wrapRect.height;
+        // Fit to available space while maintaining 16:9 aspect ratio
+        let cw = availW;
+        let ch = cw / ASPECT;
+        if (ch > availH) {
+            ch = availH;
+            cw = ch * ASPECT;
+        }
+        cw = Math.floor(cw);
+        ch = Math.floor(ch);
+        if (cw > 0 && ch > 0 && (canvas.width !== cw || canvas.height !== ch)) {
+            canvas.width = cw;
+            canvas.height = ch;
             if (lastResult) render(lastResult);
         }
     }
@@ -540,7 +615,7 @@
             rect_width: 0.0,
             rect_height: 1.5,
             auto_align: true,
-            mirror_mode: false,
+            element_type: 'lens',
             rotation_deg: 0.0,
         }],
     };
@@ -550,9 +625,11 @@
     const MAX_LENS = 8;
     let lensConfigs = [];
     let lastResult = null;
-    let activeTab = 'final';
+    let activeTab = '';
     let editingSessionName = null;
     let hoveredLensIndex = -1;
+    // Track per-lens expanded/collapsed state
+    let lensExpandedState = [];
     // Input change scheduler: each input change schedules a trace 250 ms
     // later. The timer is reset on each new input so only the final
     // state triggers a render. An in-flight render is aborted before
@@ -565,11 +642,13 @@
     let traceAbortController = null;
     // Flag to track whether a render is currently in-flight.
     let traceIsRunning = false;
+    // Export image index for sequential naming
+    let exportIndex = 1;
 
     // === Ensure unique lens name by appending _NN suffix only on collision ===
     function ensureUniqueName(name, excludeIndex) {
         let trimmed = name.trim();
-        if (!trimmed) trimmed = 'Lens';
+        if (!trimmed) trimmed = '1';
 
         // Check if any other lens (except excluded) already has this exact name
         let foundDuplicate = false;
@@ -614,51 +693,126 @@
             cb.checked = cfg.enabled !== false;
             cb.dataset.idx = i;
             cb.id = `lens-cb-${i}`;
+            cb.title = 'Enable';
 
             // Name input (full width entry, not just a label)
             const nameIn = document.createElement('input');
             nameIn.type = 'text';
             nameIn.value = cfg.name || '';
-            nameIn.placeholder = `Lens ${i + 1}`;
+            nameIn.placeholder = `${i + 1}`;
             nameIn.dataset.idx = i;
             nameIn.id = `lens-name-${i}`;
             nameIn.style.flex = '1';
             nameIn.style.minWidth = '0';
             nameIn.style.margin = '0 6px';
 
-            const lbl = document.createElement('span');
-            lbl.className = 'lens-label';
-            lbl.textContent = `Lens ${i + 1}`;
-            lbl.id = `lens-name-label-${i}`;
-
             const arrow = document.createElement('span');
             arrow.className = 'toggle-arrow';
             arrow.id = `arrow-${i}`;
             arrow.textContent = '►';
 
+            // Move up / Move down arrows
+            const upArrow = document.createElement('span');
+            upArrow.textContent = '▲';
+            upArrow.title = 'Move up';
+            upArrow.style.cssText = 'font-size:1.1rem;color:#a0c4ff;cursor:pointer;padding:0 4px;';
+            upArrow.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (i > 0) {
+                    // Swap configs AND expanded state
+                    const tmpCfg = lensConfigs[i];
+                    lensConfigs.splice(i, 1);
+                    lensConfigs.splice(i - 1, 0, tmpCfg);
+                    const tmpExp = lensExpandedState[i];
+                    lensExpandedState.splice(i, 1);
+                    lensExpandedState.splice(i - 1, 0, tmpExp);
+                    lensCount = lensConfigs.length;
+                    buildLensUI();
+                    saveState();
+                    scheduleTrace();
+                }
+            });
+
+            const downArrow = document.createElement('span');
+            downArrow.textContent = '▼';
+            downArrow.title = 'Move down';
+            downArrow.style.cssText = 'font-size:1.1rem;color:#a0c4ff;cursor:pointer;padding:0 4px;';
+            downArrow.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (i < lensConfigs.length - 1) {
+                    // Swap configs AND expanded state
+                    const tmpCfg = lensConfigs[i];
+                    lensConfigs.splice(i, 1);
+                    lensConfigs.splice(i + 1, 0, tmpCfg);
+                    const tmpExp = lensExpandedState[i];
+                    lensExpandedState.splice(i, 1);
+                    lensExpandedState.splice(i + 1, 0, tmpExp);
+                    lensCount = lensConfigs.length;
+                    buildLensUI();
+                    saveState();
+                    scheduleTrace();
+                }
+            });
+
             header.appendChild(cb);
             header.appendChild(nameIn);
-            header.appendChild(lbl);
+            header.appendChild(upArrow);
+            header.appendChild(downArrow);
             header.appendChild(arrow);
 
-            // Action row: Mirror, Clone, Delete — placed below the header
+            // Action row: Element type radio, Clone, Delete — placed below the header
             const actionRow = document.createElement('div');
             actionRow.className = 'lens-actions';
-            actionRow.style.cssText = 'display:flex; gap:6px; padding:4px 10px 6px 36px; flex-shrink:0;';
+            actionRow.style.cssText = 'display:flex; gap:6px; padding:4px 10px 6px 36px; flex-shrink:0; align-items:center;';
 
-            // Mirror checkbox
-            const mirrorCb = document.createElement('input');
-            mirrorCb.type = 'checkbox';
-            mirrorCb.checked = !!cfg.mirror_mode;
-            mirrorCb.dataset.idx = i;
-            mirrorCb.id = `lens-mirror-${i}`;
-            mirrorCb.title = 'Mirror mode: reflect rays like a mirror';
-            const mirrorLbl = document.createElement('span');
-            mirrorLbl.style.fontSize = '0.7rem';
-            mirrorLbl.style.color = '#a0c4ff';
-            mirrorLbl.style.cursor = 'pointer';
-            mirrorLbl.textContent = 'Mirror';
-            mirrorLbl.htmlFor = `lens-mirror-${i}`;
+            // Element type radio group
+            const elemGroup = document.createElement('span');
+            elemGroup.style.fontSize = '0.7rem';
+            elemGroup.style.color = '#a0c4ff';
+            elemGroup.style.display = 'flex';
+            elemGroup.style.alignItems = 'center';
+            elemGroup.style.gap = '4px';
+            elemGroup.style.flexShrink = '0';
+
+            const elemLabel = document.createElement('span');
+            elemLabel.textContent = 'Type:';
+            elemLabel.style.marginRight = '2px';
+
+            const radios = [
+                { id: `et-lens-${i}`, value: 'lens', label: 'Lens', color: '#64b4ff', hint: 'Bends light' },
+                { id: `et-mirror-${i}`, value: 'mirror', label: 'Mirror', color: '#ffdc32', hint: 'Reflects light' },
+                { id: `et-sink-${i}`, value: 'sink', label: 'Sink', color: '#ff5050', hint: 'Absorbs light' },
+            ];
+            radios.forEach(r => {
+                const radio = document.createElement('input');
+                radio.type = 'radio';
+                radio.name = `element-type-group-${i}`;
+                radio.value = r.value;
+                radio.id = r.id;
+                radio.checked = (cfg.element_type || 'lens') === r.value;
+                radio.title = r.hint;
+                radio.addEventListener('change', () => {
+                    const nameEl = document.getElementById(`lens-name-${i}`);
+                    const curName = nameEl ? nameEl.value : '';
+                    for (const cfg of lensConfigs) {
+                        if (cfg.name === curName) {
+                            cfg.element_type = r.value;
+                            break;
+                        }
+                    }
+                    saveState();
+                    scheduleTrace();
+                });
+                const lbl = document.createElement('label');
+                lbl.style.fontSize = '0.7rem';
+                lbl.style.color = r.color;
+                lbl.style.cursor = 'pointer';
+                lbl.textContent = r.label;
+                lbl.title = r.hint;
+                lbl.htmlFor = r.id;
+                elemGroup.appendChild(radio);
+                elemGroup.appendChild(lbl);
+            });
 
             // Clone button
             const cloneBtn = document.createElement('button');
@@ -687,8 +841,7 @@
                 }
             });
 
-            actionRow.appendChild(mirrorLbl);
-            actionRow.appendChild(mirrorCb);
+            actionRow.appendChild(elemGroup);
             actionRow.appendChild(cloneBtn);
             actionRow.appendChild(delBtn);
 
@@ -708,10 +861,13 @@
                 inputEl.style.flex = '1';
                 inputEl.style.textAlign = 'right';
                 body.appendChild(row);
-                // Format display for lens numeric inputs
-                const v = parseFloat(inputEl.value);
-                if (inputEl.type === 'number' && !isNaN(v)) {
-                    inputEl.dataset.display = parseFloat(v.toFixed(4)).toString();
+                // Save original value and format display
+                if (inputEl.type === 'number') {
+                    inputEl.dataset.orig = inputEl.value;
+                    const v = parseFloat(inputEl.value);
+                    if (!isNaN(v)) {
+                        inputEl.dataset.display = parseFloat(v.toFixed(4)).toString();
+                    }
                 }
             }
 
@@ -725,9 +881,12 @@
                 row.appendChild(inputEl);
                 inputEl.style.width = '100px';
                 body.appendChild(row);
-                const v = parseFloat(inputEl.value);
-                if (inputEl.type === 'number' && !isNaN(v)) {
-                    inputEl.dataset.display = parseFloat(v.toFixed(4)).toString();
+                if (inputEl.type === 'number') {
+                    inputEl.dataset.orig = inputEl.value;
+                    const v = parseFloat(inputEl.value);
+                    if (!isNaN(v)) {
+                        inputEl.dataset.display = parseFloat(v.toFixed(4)).toString();
+                    }
                 }
             }
 
@@ -750,9 +909,12 @@
                 inputEl.style.flex = '0 0 auto';
                 row.appendChild(inputEl);
                 body.appendChild(row);
-                const v = parseFloat(inputEl.value);
-                if (inputEl.type === 'number' && !isNaN(v)) {
-                    inputEl.dataset.display = parseFloat(v.toFixed(4)).toString();
+                if (inputEl.type === 'number') {
+                    inputEl.dataset.orig = inputEl.value;
+                    const v = parseFloat(inputEl.value);
+                    if (!isNaN(v)) {
+                        inputEl.dataset.display = parseFloat(v.toFixed(4)).toString();
+                    }
                 }
             }
 
@@ -805,9 +967,16 @@
             autoLbl.style.marginLeft = '-4px';
 
             const rwIn = document.createElement('input');
-            rwIn.type = 'number'; rwIn.step = '0.01'; rwIn.value = cfg.rect_width || '0.65';
+            rwIn.type = 'number'; rwIn.step = '0.01';
+            rwIn.value = cfg.rect_width !== undefined && cfg.rect_width !== null && cfg.rect_width !== '' ? cfg.rect_width : '';
             rwIn.dataset.idx = i; rwIn.id = `lens-rw-${i}`;
             rwIn.style.flex = '1';
+            // Store original value so focus/blur doesn't corrupt it
+            const wv = parseFloat(rwIn.value);
+            if (!isNaN(wv)) {
+                rwIn.dataset.orig = rwIn.value;
+                rwIn.dataset.display = parseFloat(wv.toFixed(4)).toString();
+            }
 
             widthRow.appendChild(widthLbl);
             widthRow.appendChild(autoChk);
@@ -912,9 +1081,11 @@
             // names. The backend substitutes A/B from these numeric values.
 
             // Toggle: clicking the header toggles the roll-up state only.
-            // The checkbox (enabled/disabled) is independent.
+            // The checkbox (enabled/disabled) and name input are independent.
             header.addEventListener('click', (e) => {
                 if (e.target === cb || e.target === nameIn) return;
+                // Skip move arrows (▲ and ▼) by checking their text content
+                if (e.target.textContent === '▲' || e.target.textContent === '▼') return;
                 toggleLens(i);
             });
             cb.addEventListener('change', () => {
@@ -924,20 +1095,6 @@
                 for (const cfg of lensConfigs) {
                     if (cfg.name === curName) {
                         cfg.enabled = cbEl.checked;
-                        break;
-                    }
-                }
-                saveState();
-                scheduleTrace();
-            });
-
-            // Mirror checkbox
-            mirrorCb.addEventListener('change', () => {
-                const nameEl = document.getElementById(`lens-name-${i}`);
-                const curName = nameEl ? nameEl.value : '';
-                for (const cfg of lensConfigs) {
-                    if (cfg.name === curName) {
-                        cfg.mirror_mode = mirrorCb.checked;
                         break;
                     }
                 }
@@ -981,8 +1138,8 @@
             section.appendChild(body);
             lensContainer.appendChild(section);
 
-            // Initially collapsed if disabled (we'll expand if enabled)
-            expandLens(i, true);
+            // Restore previously saved expanded/collapsed state, default to true
+            expandLens(i, lensExpandedState[i] !== false);
         }
     }
 
@@ -990,15 +1147,16 @@
         const body = document.getElementById(`lens-body-${i}`);
         const arrow = document.getElementById(`arrow-${i}`);
         const wasOpen = body.classList.contains('open');
-        body.className = wasOpen ? 'lens-body' : 'lens-body open';
-        arrow.className = wasOpen ? 'toggle-arrow' : 'toggle-arrow expanded';
+        const isOpen = !wasOpen;
+        lensExpandedState[i] = isOpen;
+        body.className = isOpen ? 'lens-body open' : 'lens-body';
+        arrow.className = isOpen ? 'toggle-arrow expanded' : 'toggle-arrow';
     }
 
     function expandLens(i, open) {
-        const cb = document.getElementById(`lens-cb-${i}`);
+        lensExpandedState[i] = open;
         const body = document.getElementById(`lens-body-${i}`);
         const arrow = document.getElementById(`arrow-${i}`);
-        cb.checked = open;
         body.className = open ? 'lens-body open' : 'lens-body';
         arrow.className = open ? 'toggle-arrow expanded' : 'toggle-arrow';
     }
@@ -1015,17 +1173,18 @@
             rect_width: 0.65,
             rect_height: 1.5,
             auto_align: true,
-            mirror_mode: false,
+            element_type: 'lens',
             rotation_deg: 0.0,
         });
+        lensExpandedState.push(true);
         lensCount++;
         buildLensUI();
-        expandLens(lensCount - 1, true);
         saveState();
     }
 
     function removeLens(i) {
         lensConfigs.splice(i, 1);
+        lensExpandedState.splice(i, 1);
         lensCount = lensConfigs.length;
         buildLensUI();
         saveState();
@@ -1047,13 +1206,13 @@
             rect_width: src.rect_width,
             rect_height: src.rect_height,
             auto_align: src.auto_align !== false,
-            mirror_mode: false,
+            element_type: src.element_type || 'lens',
             rotation_deg: 0.0,
         };
         lensConfigs.splice(i + 1, 0, clone);
+        lensExpandedState.splice(i + 1, 0, true);
         lensCount++;
         buildLensUI();
-        expandLens(i + 1, true);
         saveState();
     }
 
@@ -1063,16 +1222,19 @@
             const cb = document.getElementById(`lens-cb-${i}`);
             configs.push({
                 enabled: cb.checked,
-                name: document.getElementById(`lens-name-${i}`).value.trim() || `Lens ${i + 1}`,
+                name: document.getElementById(`lens-name-${i}`).value.trim() || `${i + 1}`,
                 x_offset: (function(v){var n=parseFloat(v); return isNaN(n)?0:n;})(document.getElementById(`lens-xoff-${i}`).value),
                 y_offset: (function(v){var n=parseFloat(v); return isNaN(n)?0:n;})(document.getElementById(`lens-yoff-${i}`).value),
                 left_surface: document.getElementById(`lens-left-${i}`).value,
                 right_surface: document.getElementById(`lens-right-${i}`).value,
                 refractive_index: (function(v){var n=parseFloat(v); return isNaN(n)?1.5:n;})(document.getElementById(`lens-n-${i}`).value),
-                rect_width: (function(v){var n=parseFloat(v); return isNaN(n)?-0.65:n;})(document.getElementById(`lens-rw-${i}`).value),
+                rect_width: (function(v){var n=parseFloat(v); return isNaN(n)?0:n;})(document.getElementById(`lens-rw-${i}`).value),
                 rect_height: (function(v){var n=parseFloat(v); return isNaN(n)?1.5:n;})(document.getElementById(`lens-rh-${i}`).value),
                 auto_align: document.getElementById(`lens-auto-${i}`).checked,
-                mirror_mode: document.getElementById(`lens-mirror-${i}`).checked,
+                element_type: (() => {
+                    const checked = document.querySelector(`input[name="element-type-group-${i}"]:checked`);
+                    return checked ? checked.value : 'lens';
+                })(),
                 rotation_deg: (function(v){var n=parseFloat(v); return isNaN(n)?0:Math.max(-90,Math.min(90,n));})(document.getElementById(`lens-rot-${i}`).value),
                 a_value: (function(v){var n=parseFloat(v); return isNaN(n)?0.5:n;})(document.getElementById(`lens-a-${i}`).value),
                 b_value: (function(v){var n=parseFloat(v); return isNaN(n)?0.5:n;})(document.getElementById(`lens-b-${i}`).value),
@@ -1089,22 +1251,41 @@
         configs.forEach((cfg, i) => {
             if (i >= lensCount) return;
             document.getElementById(`lens-cb-${i}`).checked = cfg.enabled;
-            document.getElementById(`lens-xoff-${i}`).value = cfg.x_offset;
-            document.getElementById(`lens-yoff-${i}`).value = cfg.y_offset !== undefined && cfg.y_offset !== null ? cfg.y_offset : 0;
+            const xoffEl = document.getElementById(`lens-xoff-${i}`);
+            xoffEl.value = cfg.x_offset;
+            xoffEl.dataset.orig = cfg.x_offset;
+            const yoffEl = document.getElementById(`lens-yoff-${i}`);
+            yoffEl.value = cfg.y_offset !== undefined && cfg.y_offset !== null ? cfg.y_offset : 0;
+            yoffEl.dataset.orig = cfg.y_offset !== undefined && cfg.y_offset !== null ? cfg.y_offset : 0;
             document.getElementById(`lens-left-${i}`).value = cfg.left_surface || `-A*sqrt(1-y*y)`;
             document.getElementById(`lens-right-${i}`).value = cfg.right_surface || `B*sqrt(1-y*y)`;
             document.getElementById(`lens-left-${i}`).placeholder = 'e.g. -A*sqrt(1-y*y)';
             document.getElementById(`lens-right-${i}`).placeholder = 'e.g. B*sqrt(1-y*y)';
-            document.getElementById(`lens-n-${i}`).value = cfg.refractive_index;
-            document.getElementById(`lens-rw-${i}`).value = cfg.rect_width;
-            document.getElementById(`lens-rh-${i}`).value = cfg.rect_height;
+            const nEl = document.getElementById(`lens-n-${i}`);
+            nEl.value = cfg.refractive_index;
+            nEl.dataset.orig = cfg.refractive_index;
+            const rwEl = document.getElementById(`lens-rw-${i}`);
+            rwEl.value = cfg.rect_width;
+            rwEl.dataset.orig = cfg.rect_width;
+            const rhEl = document.getElementById(`lens-rh-${i}`);
+            rhEl.value = cfg.rect_height;
+            rhEl.dataset.orig = cfg.rect_height;
             document.getElementById(`lens-auto-${i}`).checked = cfg.auto_align !== false;
-            document.getElementById(`lens-mirror-${i}`).checked = !!cfg.mirror_mode;
-            document.getElementById(`lens-rot-${i}`).value = cfg.rotation_deg ?? 0;
+            // Set radio button
+            const radio = document.getElementById(`et-${cfg.element_type || 'lens'}-${i}`);
+            if (radio) radio.checked = true;
+            const rotEl = document.getElementById(`lens-rot-${i}`);
+            rotEl.value = cfg.rotation_deg ?? 0;
+            rotEl.dataset.orig = cfg.rotation_deg ?? 0;
             document.getElementById(`lens-name-${i}`).value = cfg.name || '';
-            document.getElementById(`lens-a-${i}`).value = cfg.a_value !== undefined && cfg.a_value !== null ? cfg.a_value : 0.5;
-            document.getElementById(`lens-b-${i}`).value = cfg.b_value !== undefined && cfg.b_value !== null ? cfg.b_value : 0.5;
-            toggleLens(i);
+            const aEl = document.getElementById(`lens-a-${i}`);
+            aEl.value = cfg.a_value !== undefined && cfg.a_value !== null ? cfg.a_value : 0.5;
+            aEl.dataset.orig = cfg.a_value !== undefined && cfg.a_value !== null ? cfg.a_value : 0.5;
+            const bEl = document.getElementById(`lens-b-${i}`);
+            bEl.value = cfg.b_value !== undefined && cfg.b_value !== null ? cfg.b_value : 0.5;
+            bEl.dataset.orig = cfg.b_value !== undefined && cfg.b_value !== null ? cfg.b_value : 0.5;
+            // Restore per-lens expand state (or default to open)
+            expandLens(i, lensExpandedState[i] !== false);
         });
     }
 
@@ -1163,7 +1344,8 @@
         document.getElementById('ray-tilt').value = DEFAULTS.rayTilt;
         setGridState(DEFAULTS.showGrid);
         setLensConfigs(DEFAULTS.lenses);
-        if (lastResult) render(lastResult);
+        lastResult = null;
+        scheduleTrace();
     }
 
     // === Canvas rendering ===
@@ -1256,7 +1438,7 @@
         ctx.fillText('0', 18, userYToDisplay(0));
     }
 
-    // Draw lens: surface curves + top/bottom straight lines (closed figure)
+    // Draw lens/mirror/sink: surface curves + top/bottom straight lines (closed figure)
     function drawLens(lr) {
         const rectLeft = lr.rect_left;
         const rectRight = lr.rect_right;
@@ -1264,12 +1446,43 @@
         const rectBottom = lr.rect_bottom;
         const isHovered = lr.lens_index === hoveredLensIndex;
         // When no lens is hovered, all at full brightness.
-        // When one is hovered, non-hovered lenses dim slightly to 65%.
+        // When one is hovered, non-hovered elements dim slightly to 65%.
         const alpha = isHovered ? 1.0 : (hoveredLensIndex >= 0 ? 0.65 : 1.0);
         const lw = isHovered ? 2.5 : 2;
-        const strokeStyle = `rgba(100, 180, 255, ${alpha})`;
 
-        // Batch all lens geometry into a single beginPath/stroke cycle
+        // Element colors: lens = blue, mirror = yellow, sink = red
+        let strokeStyle, fillStyle;
+        switch (lr.element_type) {
+            case 'mirror':
+                strokeStyle = `rgba(255, 220, 50, ${alpha})`;
+                fillStyle = `rgba(255, 220, 50, ${alpha * 0.15})`;
+                break;
+            case 'sink':
+                strokeStyle = `rgba(255, 80, 80, ${alpha})`;
+                fillStyle = `rgba(200, 50, 50, ${alpha * 0.2})`;
+                break;
+            default: // lens
+                strokeStyle = `rgba(100, 180, 255, ${alpha})`;
+                fillStyle = null;
+        }
+
+        // Draw fill for filled element types (mirror, sink)
+        if (fillStyle) {
+            ctx.fillStyle = fillStyle;
+            ctx.beginPath();
+            for (let i = 0; i < lr.left_curve.length; i++) {
+                const [x, y] = lr.left_curve[i];
+                if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            }
+            for (let i = lr.right_curve.length - 1; i >= 0; i--) {
+                const [x, y] = lr.right_curve[i];
+                ctx.lineTo(x, y);
+            }
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        // Batch all geometry into a single beginPath/stroke cycle
         ctx.strokeStyle = strokeStyle;
         ctx.lineWidth = lw;
         ctx.beginPath();
@@ -1315,38 +1528,76 @@
         ctx.setLineDash([5, 5]);
         ctx.beginPath(); ctx.moveTo(targetX, 0); ctx.lineTo(targetX, canvas.height); ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = '#e74c3c'; ctx.font = '12px sans-serif';
-        ctx.fillText('TARGET', targetX + 5, 20);
     }
 
-    function drawRays(rays) {
-        // Batch all ray paths into a single stroke cycle
-        ctx.strokeStyle = 'rgb(0,200,0)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        for (const ray of rays) {
-            if (ray.path.length < 2) continue;
-            for (let i = 0; i < ray.path.length; i++) {
-                const [x, y] = ray.path[i];
-                if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    function drawRays(rays, highlightIndex) {
+        if (highlightIndex !== undefined && highlightIndex >= 0 && highlightIndex < rays.length) {
+            // Draw all rays first
+            for (let i = 0; i < rays.length; i++) {
+                const ray = rays[i];
+                if (ray.path.length < 2) continue;
+                var col = i === highlightIndex ? '#ffff00' : 'rgb(0,200,0)';
+                ctx.strokeStyle = col;
+                ctx.lineWidth = i === highlightIndex ? 3 : 1.5;
+                ctx.beginPath();
+                for (let j = 0; j < ray.path.length; j++) {
+                    var pt = ray.path[j];
+                    if (j === 0) ctx.moveTo(pt[0], pt[1]); else ctx.lineTo(pt[0], pt[1]);
+                }
+                ctx.stroke();
             }
-        }
-        ctx.stroke();
-
-        // Batch all endpoint dots into a single fill cycle
-        for (const ray of rays) {
-            if (ray.path.length < 2) continue;
-            if (ray.tir_point) {
-                const [tx, ty] = ray.tir_point;
+            // TIR dots for ALL rays
+            for (const ray of rays) {
+                if (ray.tir_point) {
+                    const [tx, ty] = ray.tir_point;
+                    ctx.fillStyle = 'rgb(255,50,50)';
+                    ctx.beginPath(); ctx.arc(tx, ty, 3, 0, Math.PI * 2); ctx.fill();
+                }
+            }
+            // Endpoint dot for highlighted ray
+            var hray = rays[highlightIndex];
+            if (hray) {
                 ctx.fillStyle = 'rgb(255,50,50)';
-                ctx.beginPath(); ctx.arc(tx, ty, 3, 0, Math.PI * 2); ctx.fill();
-            } else {
-                const [tx, ty] = ray.path[ray.path.length - 1];
-                ctx.fillStyle = 'rgb(0,255,0)';
-                ctx.beginPath(); ctx.arc(tx, ty, 3, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath();
+                var dotX = hray.path[hray.path.length - 1][0];
+                var dotY = hray.path[hray.path.length - 1][1];
+                if (hray.tir_point) {
+                    dotX = hray.tir_point[0];
+                    dotY = hray.tir_point[1];
+                }
+                ctx.arc(dotX, dotY, 4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        } else {
+            // Original batched rendering
+            ctx.strokeStyle = 'rgb(0,200,0)';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            for (const ray of rays) {
+                if (ray.path.length < 2) continue;
+                for (let i = 0; i < ray.path.length; i++) {
+                    const [x, y] = ray.path[i];
+                    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                }
+            }
+            ctx.stroke();
+
+            // Batch all endpoint dots into a single fill cycle
+            for (const ray of rays) {
+                if (ray.path.length < 2) continue;
+                if (ray.tir_point) {
+                    const [tx, ty] = ray.tir_point;
+                    ctx.fillStyle = 'rgb(255,50,50)';
+                    ctx.beginPath(); ctx.arc(tx, ty, 3, 0, Math.PI * 2); ctx.fill();
+                } else {
+                    const [tx, ty] = ray.path[ray.path.length - 1];
+                    ctx.fillStyle = 'rgb(0,255,0)';
+                    ctx.beginPath(); ctx.arc(tx, ty, 3, 0, Math.PI * 2); ctx.fill();
+                }
             }
         }
     }
+
 
     function render(result) {
         clearCanvas();
@@ -1360,59 +1611,136 @@
             }
         }
 
-        drawRays(result.rays);
+        drawRays(result.rays, -1);
         populateTargetTable(result);
     }
 
+    // Special render for highlighted ray (called from table click)
+    window._highlightAndRender = function(result) {
+
+        clearCanvas();
+        drawGrid();
+        drawTarget(result.target_x);
+
+        if (result.lens_results) {
+            for (const lr of result.lens_results) {
+                drawLens(lr);
+            }
+        }
+
+        drawRays(result.rays, window._selectedRayIndex);
+    };
+
     function reRender() {
         if (lastResult) render(lastResult);
+    }
+
+    // Map table row indices to full ray indices
+    function buildRayIdxMap(result, lensIdx) {
+
+        var mapping = [];
+        var lensResults = result.lens_results?.[lensIdx];
+        if (!lensResults || !result.rays) return mapping;
+        var lensRays = lensResults.rays || [];
+
+        for (var i = 0; i < lensRays.length; i++) {
+            var lr = lensRays[i];
+            var found = -1;
+
+            for (var j = 0; j < result.rays.length; j++) {
+                var fr = result.rays[j];
+
+                // 1) Try matching by user-space entry point (works for lenses)
+                var frEx = fr.entry_x_user !== undefined ? fr.entry_x_user : fr.entry_x;
+                var frEy = fr.entry_y_user !== undefined ? fr.entry_y_user : fr.entry_y;
+                if (Math.abs(frEx - lr.entry_x_user) < 0.001 &&
+                    Math.abs(frEy - lr.entry_y_user) < 0.001) {
+                    found = j;
+                    break;
+                }
+
+                // 2) Try matching by full-ray path: check if the per-lens
+                //    entry point lies on the full ray's path (handles mirrors
+                //    and multi-element chains where the full ray's first
+                //    entry point differs from this lens's entry point).
+                var path = fr.path || fr._disp_path || [];
+                for (var k = 0; k < path.length; k++) {
+                    var px = path[k][0];  // display x
+                    var py = path[k][1];  // display y
+                    if (Math.abs(px - lr.entry_x) < 2 && Math.abs(py - lr.entry_y) < 2) {
+                        found = j;
+                        break;
+                    }
+                }
+                if (found >= 0) break;
+            }
+            mapping.push(found);
+        }
+        return mapping;
     }
 
     // === Target table with tabs ===
     function populateTargetTable(result) {
         lastResult = result;
 
-        // Build tabs
-        const tabs = ['final'];
+        // Build tabs: lenses first
+        const tabs = [];
         if (result.lens_results) {
             result.lens_results.forEach((lr, i) => tabs.push(`lens_${i}`));
         }
 
-        targetTabs.innerHTML = tabs.map((t, i) => {
-            const label = t === 'final' ? 'Final Target' :
-                          (result.lens_results[i - 1]?.lens_name || `Lens ${i}`);
-            return `<div class="target-tab${i === 0 ? ' active' : ''}" data-tab="${t}">${label}</div>`;
-        }).join('');
+        // Clear old listeners by replacing the container's children, then re-attach
+        const existingTabs = targetTabs.querySelectorAll('.target-tab');
+        existingTabs.forEach(t => t.removeEventListener('click', handleTabClick));
+        targetTabs.innerHTML = '';
 
-        targetTabs.querySelectorAll('.target-tab').forEach(tab => {
-            tab.addEventListener('click', () => {
-                activeTab = tab.dataset.tab;
-                targetTabs.querySelectorAll('.target-tab').forEach(t => t.classList.remove('active'));
-                tab.classList.add('active');
-                showTabData(result, activeTab);
-            });
+        tabs.forEach((t, i) => {
+            const label = result.lens_results[i]?.lens_name || `Lens ${i}`;
+            const div = document.createElement('div');
+            div.className = `target-tab${i === 0 ? ' active' : ''}`;
+            div.dataset.tab = t;
+            div.textContent = label;
+            div.addEventListener('click', handleTabClick);
+            if (i === 0) activeTab = t;
+            targetTabs.appendChild(div);
         });
 
-        showTabData(result, activeTab);
+        showTabData(lastResult, activeTab);
+    }
+
+    function handleTabClick(e) {
+        const tabEl = e.currentTarget;
+        const tabName = tabEl.dataset.tab;
+        activeTab = tabName;
+        targetTabs.querySelectorAll('.target-tab').forEach(t => t.classList.remove('active'));
+        tabEl.classList.add('active');
+        if (lastResult && lastResult.rays) {
+            showTabData(lastResult, tabName);
+        }
     }
 
     function showTabData(result, tab) {
-        if (tab === 'final') {
-            targetBody.innerHTML = result.rays.map((r, i) => {
-                const deflection = (r.target_y - r.entry_y).toFixed(2);
-                return `<tr><td>${i+1}</td><td>${r.entry_y.toFixed(2)}</td><td>${r.exit_y.toFixed(2)}</td><td>${r.target_y.toFixed(2)}</td>
-                    <td style="color:${Math.abs(parseFloat(deflection))>1?'#f39c12':'#2ecc71'}">${deflection>0?'+':''}${deflection}</td></tr>`;
-            }).join('');
-        } else {
-            const idx = parseInt(tab.replace('lens_', ''));
-            const rays = result.lens_results?.[idx]?.rays || [];
-            targetBody.innerHTML = rays.map((r, i) => {
-                const deflection = (r.target_y - r.entry_y).toFixed(2);
-                return `<tr><td>${i+1}</td><td>${r.entry_y.toFixed(2)}</td><td>${r.exit_y.toFixed(2)}</td><td>${r.target_y.toFixed(2)}</td>
-                    <td style="color:${Math.abs(parseFloat(deflection))>0.01?'#f39c12':'#2ecc71'}">${deflection>0?'+':''}${deflection}</td></tr>`;
-            }).join('') || '<tr><td colspan="5" style="text-align:center;color:#888;">No rays passed through this lens</td></tr>';
-        }
+        if (!result || !result.rays) return;
+        const idx = parseInt(tab.replace('lens_', ''));
+        const lensResult = result.lens_results?.[idx];
+        const rays = lensResult?.rays || [];
+        const elementType = lensResult?.element_type;
+        // Build ray index mapping inline
+const rayIndices = buildRayIdxMap(result, idx);
+
+        targetBody.innerHTML = rays.map((r, i) => {
+            const fullIdx = rayIndices[i] != null ? rayIndices[i] : -1;
+            const angle = r.target_angle !== undefined ? r.target_angle.toFixed(1) + '°' : '—';
+            if (elementType === 'sink') {
+                // Sink absorbs the ray — only Entry X/Y and Deflection Angle are meaningful
+                return `<tr data-ray="${fullIdx}"><td>${i+1}</td><td>${r.entry_x_user.toFixed(6)}</td><td>${r.entry_y_user.toFixed(6)}</td><td>—</td><td>—</td><td>—</td><td>—</td><td>${angle}</td></tr>`;
+            }
+            const tx = r.stopped_by_tir ? '<span class="tooltip">TIR<span class="tooltip-text">Total Internal Reflection:<br>Ray reflected back instead of refracting out.</span></span>' : (r.target_x_user !== undefined && r.target_x_user !== null ? r.target_x_user.toFixed(6) : '—');
+            const ty = r.stopped_by_tir ? '<span class="tooltip">TIR<span class="tooltip-text">Total Internal Reflection:<br>Ray reflected back instead of refracting out.</span></span>' : (r.target_y_user !== undefined && r.target_y_user !== null ? r.target_y_user.toFixed(6) : '—');
+            return `<tr data-ray="${fullIdx}"><td>${i+1}</td><td>${r.entry_x_user.toFixed(6)}</td><td>${r.entry_y_user.toFixed(6)}</td><td>${r.exit_x_user.toFixed(6)}</td><td>${r.exit_y_user.toFixed(6)}</td><td>${tx}</td><td>${ty}</td><td>${angle}</td></tr>`;
+        }).join('') || '<tr><td colspan="8" style="text-align:center;color:#888;">No rays passed through this element</td></tr>';
     }
+
 
     // === Status ===
     function showStatus(msg, type) {
@@ -1511,25 +1839,6 @@
                     </span>
                 </div>
             `).join('');
-
-            // Delegated handlers for session list
-            sessionListEl.addEventListener('click', async (e) => {
-                const loadBtn = e.target.closest('.btn-load');
-                if (loadBtn) {
-                    const name = loadBtn.dataset.name;
-                    if (confirm(`Load session "${name}"? Current unsaved changes will be lost.`)) {
-                        await loadSession(name);
-                    }
-                    return;
-                }
-                const sessionItem = e.target.closest('.session-item');
-                if (sessionItem && !loadBtn) {
-                    const name = sessionItem.dataset.name;
-                    if (confirm(`Load session "${name}"? Current unsaved changes will be lost.`)) {
-                        await loadSession(name);
-                    }
-                }
-            });
         } catch(e) { console.error('Failed to load sessions:', e); }
     }
 
@@ -1546,12 +1855,14 @@
             document.getElementById('target-x').value = s.target_x_user !== undefined && s.target_x_user !== null ? s.target_x_user : 1.9;
             document.getElementById('ray-angle').value = s.convergence_angle_deg ?? 0;
             document.getElementById('ray-tilt').value = s.tilt_angle_deg ?? 0;
+            localStorage.setItem(LAST_SESSION_KEY, s.name);
 
             if (s.lenses && s.lenses.length > 0) {
                 setLensConfigs(s.lenses);
             } else {
                 setLensConfigs([{
-                    enabled: true, name: 'Lens 1', x_offset: 0.0, y_offset: 0.0,
+                    enabled: true, name: '1', x_offset: 0.0, y_offset: 0.0,
+                    element_type: 'lens',
                     left_surface: '',
                     right_surface: '',
                     refractive_index: 1.5,
@@ -1577,7 +1888,7 @@
             const sessions = await resp.json();
             const existing = sessions.find(s => s.name === name);
             if (existing) {
-                if (!confirm(`Save session "${name}" will overwrite existing database "${name}". Continue?`)) {
+                if (!confirm(`Save session "${name}" will overwrite session "${editingSessionName || 'none'}". Continue?`)) {
                     return;
                 }
             }
@@ -1604,6 +1915,7 @@
         try {
             const resp = await fetch('/api/sessions', { method: 'POST', body: formData });
             if (!resp.ok) throw new Error('Save failed');
+            document.getElementById('session-name').value = name;
             showStatus(`Session saved as "${name}"`, 'success');
             editingSessionName = name;
             localStorage.setItem(LAST_SESSION_KEY, name);
@@ -1643,7 +1955,39 @@
 
     document.getElementById('btn-run').addEventListener('click', runTrace);
     document.getElementById('btn-save').addEventListener('click', saveSession);
-    document.getElementById('btn-add-lens').addEventListener('click', addLens);
+    document.getElementById('btn-add-lens').addEventListener('click', (e) => { e.stopPropagation(); addLens(); });
+
+    // Optical elements rollup toggle
+    const lensSectionHeader = document.getElementById('lens-section-header');
+    const lensSectionBody = document.getElementById('lens-section-body');
+    const lensSectionArrow = document.getElementById('lens-section-arrow');
+    if (lensSectionHeader && lensSectionBody) {
+        lensSectionHeader.addEventListener('click', (e) => {
+            if (e.target.id === 'btn-add-lens') return;
+            const isOpen = lensSectionBody.classList.contains('open');
+            lensSectionBody.className = isOpen ? 'lens-body' : 'lens-body open';
+            lensSectionArrow.className = isOpen ? 'toggle-arrow' : 'toggle-arrow expanded';
+        });
+    }
+
+    // Session list load handler (attached once, delegates to all items)
+    sessionListEl.addEventListener('click', async (e) => {
+        const loadBtn = e.target.closest('.btn-load');
+        if (loadBtn) {
+            const name = loadBtn.dataset.name;
+            if (confirm(`Load session "${name}"? Changes to session "${editingSessionName || 'none'}" will be lost.`)) {
+                await loadSession(name);
+            }
+            return;
+        }
+        const sessionItem = e.target.closest('.session-item');
+        if (sessionItem) {
+            const name = sessionItem.dataset.name;
+            if (confirm(`Load session "${name}"? Changes to session "${editingSessionName || 'none'}" will be lost.`)) {
+                await loadSession(name);
+            }
+        }
+    });
 
     // Grid checkbox toggle
     const gridCb = document.getElementById('show-grid');
@@ -1747,27 +2091,45 @@
 
     // Attach wheel/focus/blur to all current and future number inputs via delegation
     // Top-level global inputs (ray controls, target)
-    document.querySelectorAll('#ray-count, #ray-center-y, #ray-height, #ray-angle, #ray-tilt, #target-x').forEach(input => {
+    document.querySelectorAll('#ray-count, #ray-center-y, #ray-height, #ray-angle, #ray-tilt, #target-x').forEach((input, idx) => {
+        // Set orig value once, before any formatting
+        if (input.dataset.orig === undefined && input.value !== '') {
+            input.dataset.orig = input.value;
+        }
         input.addEventListener('focus', () => {
-            if (input.dataset.display !== undefined) {
+            if (input.dataset.orig !== undefined) {
+                input.value = input.dataset.orig;
+            } else if (input.dataset.display !== undefined) {
                 input.value = input.dataset.display;
             }
         });
+        input.addEventListener('click', () => {
+            input.dataset.wheels = '1';
+            if (input.dataset.orig !== undefined) {
+                input.value = input.dataset.orig;
+            }
+        });
         input.addEventListener('blur', () => {
+            delete input.dataset.wheels;
             enforceMinMax(input);
             formatDisplay(input);
+            input.dataset.orig = input.value;
         });
         formatDisplay(input);
         input.addEventListener('wheel', (e) => {
+            if (input.dataset.wheels !== '1') return;
             e.preventDefault();
-            const step = wheelStepFor(input.id) || parseFloat(input.step) || 1;
+            const baseStep = wheelStepFor(input.id) || parseFloat(input.step) || 1;
+            const step = e.shiftKey ? baseStep * 10 : baseStep;
             const delta = e.deltaY > 0 ? -step : step;
             const val = parseFloat(input.value) || 0;
             const lo = parseFloat(input.min) || -Infinity;
             const hi = parseFloat(input.max) || Infinity;
             const clamped = Math.max(lo, Math.min(hi, val + delta));
-            input.value = parseFloat(clamped.toFixed(4));
-            input.dataset.display = input.value;
+            const newVal = parseFloat(clamped.toFixed(4));
+            input.value = newVal;
+            input.dataset.orig = newVal;
+            input.dataset.display = newVal;
             input.dispatchEvent(new Event('input', { bubbles: true }));
             scheduleTrace();
             saveState();
@@ -1778,30 +2140,44 @@
     lensContainer.addEventListener('focusin', (e) => {
         const input = e.target;
         if (input.type !== 'number') return;
-        if (input.dataset.display !== undefined) {
+        if (input.dataset.orig !== undefined) {
+            input.value = input.dataset.orig;
+        } else if (input.dataset.display !== undefined) {
             input.value = input.dataset.display;
-        } else {
-            // Format on first focus if never formatted
-            formatDisplay(input);
-            if (input.dataset.display) input.value = input.dataset.display;
+        }
+    });
+    lensContainer.addEventListener('click', (e) => {
+        const input = e.target;
+        if (input.type !== 'number') return;
+        input.dataset.wheels = '1';
+        if (input.dataset.orig !== undefined) {
+            input.value = input.dataset.orig;
+        } else if (input.dataset.display !== undefined) {
+            input.value = input.dataset.display;
         }
     });
     lensContainer.addEventListener('focusout', (e) => {
         const input = e.target;
         if (input.type !== 'number') return;
+        delete input.dataset.wheels;
         enforceMinMax(input);
         formatDisplay(input);
+        input.dataset.orig = input.value;
     });
     lensContainer.addEventListener('wheel', (e) => {
         const input = e.target;
         if (input.type !== 'number') return;
+        if (input.dataset.wheels !== '1') return;
         e.preventDefault();
-        const step = wheelStepFor(input.id) || parseFloat(input.step) || 1;
+        const baseStep = wheelStepFor(input.id) || parseFloat(input.step) || 1;
+        const step = e.shiftKey ? baseStep * 10 : baseStep;
         const delta = e.deltaY > 0 ? -step : step;
         const val = parseFloat(input.value) || 0;
         const clamped = Math.max(parseFloat(input.min) || -Infinity, Math.min(parseFloat(input.max) || Infinity, val + delta));
-        input.value = parseFloat(clamped.toFixed(4));
-        input.dataset.display = input.value;
+        const newVal = parseFloat(clamped.toFixed(4));
+        input.value = newVal;
+        input.dataset.orig = newVal;
+        input.dataset.display = newVal;
         input.dispatchEvent(new Event('input', { bubbles: true }));
         scheduleTrace();
         saveState();
@@ -1922,8 +2298,11 @@
             }
         } else if (menuId === 'canvas-context-menu') {
             switch (action) {
-                case 'export-png':
-                    exportCanvasAsPNG();
+                case 'save-1920x1080':
+                    export1920x1080PNG();
+                    break;
+                case 'save-3840x2160':
+                    export3840x2160PNG();
                     break;
                 case 'open-full':
                     openFullSizeCanvas();
@@ -2011,41 +2390,116 @@
         })();
     }
 
-    function exportCanvasAsPNG() {
+    function exportCanvasAsPNG(width, height, isDownload) {
         const origW = canvas.width;
         const origH = canvas.height;
-        // Save original for restore
-        const origData = null;
-        canvas.width = 1920;
-        canvas.height = 1080;
-        if (lastResult) {
-            render(lastResult);
-        } else {
-            clearCanvas();
-            drawGrid();
+        // Preserve lastResult — the export result has different pixel coords
+        const savedLastResult = lastResult;
+
+        // Abort any in-flight render first
+        if (traceAbortController) {
+            traceAbortController.abort();
         }
-        const link = document.createElement('a');
-        link.download = `ray_trace_${Date.now()}.png`;
-        link.href = canvas.toDataURL('image/png');
-        link.click();
-        // Restore original size
-        canvas.width = origW;
-        canvas.height = origH;
-        if (lastResult) render(lastResult);
+        const exportAbort = new AbortController();
+        traceAbortController = exportAbort;
+
+        const count = parseInt(document.getElementById('ray-count').value) || 20;
+        const rayCenterY = (function(v){var n=parseFloat(v); return isNaN(n)?0:n;})(document.getElementById('ray-center-y').value);
+        const rayHeight = (function(v){var n=parseFloat(v); return isNaN(n)?1.5:n;})(document.getElementById('ray-height').value);
+        const rayAngle = (function(v){var n=parseFloat(v); return isNaN(n)?0:n;})(document.getElementById('ray-angle').value);
+        const rayTilt = (function(v){var n=parseFloat(v); return isNaN(n)?0:n;})(document.getElementById('ray-tilt').value);
+        const targetX = (function(v){var n=parseFloat(v); return isNaN(n)?1.9:n;})(document.getElementById('target-x').value);
+        const configs = getLensConfigs();
+        const lensesJson = JSON.stringify(configs);
+
+        const formData = new FormData();
+        formData.append('ray_count', count);
+        formData.append('ray_center_y_user', rayCenterY);
+        formData.append('ray_height_user', rayHeight);
+        formData.append('convergence_angle_deg', rayAngle);
+        formData.append('tilt_angle_deg', rayTilt);
+        formData.append('target_x_user', targetX);
+        formData.append('display_width', width);
+        formData.append('display_height', height);
+        formData.append('lenses_json', lensesJson);
+
+        fetch('/api/trace', { method: 'POST', body: formData, signal: exportAbort.signal })
+            .then(async (resp) => {
+                if (!resp.ok) {
+                    const err = await resp.json();
+                    throw new Error(err.detail || 'Trace failed');
+                }
+                return resp.json();
+            })
+            .then((result) => {
+                // Render at export resolution (does NOT overwrite lastResult)
+                canvas.width = width;
+                canvas.height = height;
+                clearCanvas();
+                drawGrid();
+                drawTarget(result.target_x);
+                if (result.lens_results) {
+                    for (const lr of result.lens_results) drawLens(lr);
+                }
+                drawRays(result.rays);
+
+                const imgData = canvas.toDataURL('image/png');
+
+                if (isDownload) {
+                    // Save as PNG download
+                    const link = document.createElement('a');
+                    const resolutionLabel = width >= 3840 ? '3840x2160' : '1920x1080';
+                    const filename = `Optical_Ray_Tracer_${resolutionLabel}_${exportIndex}.png`;
+                    exportIndex++;
+                    link.download = filename;
+                    link.href = imgData;
+                    link.click();
+                } else {
+                    // Open in new tab at the export resolution
+                    const newWin = window.open('', '_blank');
+                    if (!newWin) {
+                        showStatus('Popup blocked. Please allow popups.', 'error');
+                        canvas.width = origW;
+                        canvas.height = origH;
+                        lastResult = savedLastResult;
+                        if (lastResult) render(lastResult);
+                        return;
+                    }
+                    newWin.document.write(`<!DOCTYPE html><html><head><title>Optical Ray Tracer ${width}x${height}</title>
+                        <style>body{margin:0;padding:0;display:flex;justify-content:center;align-items:center;min-height:100vh;background:#0a0a1a;}
+                        img{width:${width}px;height:${height}px;display:block;}
+                        </style></head><body><img src="${imgData}" alt="Ray Trace"><\/body></html>`);
+                    newWin.document.close();
+                }
+
+                // Restore original canvas size and re-render
+                canvas.width = origW;
+                canvas.height = origH;
+                lastResult = savedLastResult;
+                if (lastResult) render(lastResult);
+            })
+            .catch((e) => {
+                if (e.name !== 'AbortError') {
+                    showStatus('Operation failed: ' + e.message, 'error');
+                }
+                // Restore original size even on error
+                canvas.width = origW;
+                canvas.height = origH;
+                lastResult = savedLastResult;
+                if (lastResult) render(lastResult);
+            });
+    }
+
+    function export1920x1080PNG() {
+        exportCanvasAsPNG(1920, 1080, true);
+    }
+
+    function export3840x2160PNG() {
+        exportCanvasAsPNG(3840, 2160, true);
     }
 
     function openFullSizeCanvas() {
-        const newWin = window.open('', '_blank');
-        if (!newWin) {
-            showStatus('Popup blocked. Please allow popups.', 'error');
-            return;
-        }
-        const svgData = canvas.toDataURL('image/png');
-        newWin.document.write(`<!DOCTYPE html><html><head><title>Ray Trace - Full Size</title>
-            <style>body{margin:0;padding:0;display:flex;justify-content:center;align-items:center;min-height:100vh;background:#0a0a1a;}
-            img{max-width:100%;height:auto;display:block;}
-            </style></head><body><img src="${svgData}" alt="Ray Trace"><\/body></html>`);
-        newWin.document.close();
+        exportCanvasAsPNG(1920, 1080, false);
     }
 
     // === Session right-click ===
@@ -2065,13 +2519,18 @@
     async function startup() {
         resizeCanvas();
 
-        // 1. Restore localStorage layout (lens params, ray controls, etc.)
-        loadState();
+        // 0. Check localStorage for saved lens data BEFORE loading.
+        const tmpState = (() => {
+            try { return JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch(_) { return null; }
+        })();
+        const localStorageHasLenses = tmpState && tmpState.lenses && tmpState.lenses.length > 0;
 
-        // 2. Load the session list so it shows in the sidebar
+        // 1. Load the session list so it shows in the sidebar
         loadSessions();
 
-        // 3. Check if we should auto-load the last-used session
+        // 2. Check if we should auto-load the last-used session.
+        // LAST_SESSION_KEY takes priority: when a server session was
+        // explicitly loaded, always use it in full (lenses + params).
         const lastSessionName = localStorage.getItem(LAST_SESSION_KEY);
         if (lastSessionName) {
             try {
@@ -2084,8 +2543,15 @@
                     document.getElementById('ray-center-y').value = s.ray_center_y_user !== undefined && s.ray_center_y_user !== null ? s.ray_center_y_user : 0;
                     document.getElementById('ray-height').value = s.ray_height_user !== undefined && s.ray_height_user !== null ? s.ray_height_user : 1.5;
                     document.getElementById('target-x').value = s.target_x_user !== undefined && s.target_x_user !== null ? s.target_x_user : 1.9;
+                    document.getElementById('ray-angle').value = s.convergence_angle_deg ?? 0;
+                    document.getElementById('ray-tilt').value = s.tilt_angle_deg ?? 0;
+                    localStorage.setItem(LAST_SESSION_KEY, s.name);
                     if (s.lenses && s.lenses.length > 0) {
                         setLensConfigs(s.lenses);
+                    }
+                    // Restore non-lens localStorage state (grid, etc.)
+                    if (tmpState.showGrid !== undefined) {
+                        setGridState(tmpState.showGrid);
                     }
                     await runTrace();
                     return;
@@ -2093,7 +2559,8 @@
             } catch(e) { /* session gone -- fall through to defaults */ }
         }
 
-        // 4. No last session (or it was deleted) -- run default trace
+        // 3. No last session (or it was deleted) -- restore from localStorage
+        loadState();
         runTrace();
     }
 
@@ -2146,27 +2613,26 @@
     // === Generate CSV from the currently active tab's data ===
     function generateCSVFromActiveTab() {
         if (!lastResult) return '';
-        const tab = activeTab || 'final';
-        if (tab === 'final') {
-            const rays = lastResult.rays;
-            if (!rays || rays.length === 0) return '';
-            const rows = rays.map((r, i) => {
-                const deflection = (r.target_y - r.entry_y).toFixed(2);
-                return `${i + 1},${r.entry_y.toFixed(4)},${r.exit_y.toFixed(4)},${r.target_y.toFixed(4)},${deflection}`;
-            });
-            return 'Row,Entry Y,Exit Y,Target Y,Deflection\n' + rows.join('\n');
-        } else {
-            const idx = parseInt(tab.replace('lens_', ''));
-            const lensResults = lastResult.lens_results;
-            if (!lensResults || !lensResults[idx]) return '';
-            const rays = lensResults[idx].rays;
-            if (!rays || rays.length === 0) return '';
-            const rows = rays.map((r, i) => {
-                const deflection = (r.target_y - r.entry_y).toFixed(2);
-                return `${i + 1},${r.entry_y.toFixed(4)},${r.exit_y.toFixed(4)},${r.target_y.toFixed(4)},${deflection}`;
-            });
-            return 'Row,Entry Y,Exit Y,Target Y,Deflection\n' + rows.join('\n');
+        if (!activeTab && lastResult.lens_results?.length > 0) {
+            activeTab = 'lens_0';
         }
+        if (!activeTab || !activeTab.startsWith('lens_')) return '';
+        const idx = parseInt(activeTab.replace('lens_', ''));
+        const lensResults = lastResult.lens_results;
+        if (!lensResults || !lensResults[idx]) return '';
+        const rays = lensResults[idx].rays;
+        if (!rays || rays.length === 0) return '';
+        const rows = rays.map((r, i) => {
+            const angle = r.target_angle !== undefined ? r.target_angle.toFixed(2) : '';
+            const ex = r.entry_x_user ?? r.entry_x;
+            const ey = r.entry_y_user ?? r.entry_y;
+            const exx = r.exit_x_user ?? r.exit_x;
+            const exy = r.exit_y_user ?? r.exit_y;
+            const tx = r.stopped_by_tir ? 'TIR' : ((r.target_x_user ?? r.target_x).toFixed(4));
+            const ty = r.stopped_by_tir ? 'TIR' : ((r.target_y_user ?? r.target_y).toFixed(4));
+            return `${i + 1},${ex.toFixed(4)},${ey.toFixed(4)},${exx.toFixed(4)},${exy.toFixed(4)},${tx},${ty},${angle}`;
+        });
+        return 'Row,Entry X,Entry Y,Exit X,Exit Y,Target X,Target Y,Deflection Angle\n' + rows.join('\n');
     }
     </script>
 
@@ -2178,8 +2644,9 @@
         <div class="context-menu-item danger" data-action="delete">Delete</div>
     </div>
     <div class="context-menu" id="canvas-context-menu" style="display:none;">
-        <div class="context-menu-item" data-action="export-png">Export as PNG</div>
-        <div class="context-menu-item" data-action="open-full">Open Full-Size</div>
+        <div class="context-menu-item" data-action="open-full">Open in new tab</div>
+        <div class="context-menu-item" data-action="save-1920x1080">Save 1920x1080 PNG</div>
+        <div class="context-menu-item" data-action="save-3840x2160">Save 3840x2160 PNG</div>
     </div>
 
     <!-- Equation edit dialog -->
