@@ -1,14 +1,14 @@
 """
 SQLite database layer for ray tracer sessions.
 
-Each saved session is its own .db file inside the database/ directory.
+Each saved session is its own .db file inside the session_databases/ directory.
 The session's display name becomes the filename (sanitized for portability).
 
 Schema inside each file:
   session_meta  -- one row holding the session name and trace parameters
   lenses        -- one row per lens, individual columns, no JSON
 
-Startup: the database/ directory is created automatically if missing.
+Startup: the session_databases/ directory is created automatically if missing.
 """
 
 import sqlite3
@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import Optional, List
 
 # Database directory lives alongside this module.
-_DB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "database")
+_DB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "session_databases")
 
 # Sanitize a session name → valid filename on Linux & Windows.
 # Allowed: a-z A-Z 0-9 _ - . (spaces/dots become underscores; other chars stripped)
@@ -257,7 +257,12 @@ def _row_to_lens(row: sqlite3.Row) -> LensRow:
 # ---------------------------------------------------------------------------
 
 def list_sessions() -> List[SessionConfig]:
-    """Scan the database directory for .db files and return their metadata."""
+    """Scan the session_databases directory for .db files and return their metadata.
+
+    The session name is derived from the filename stem (not the internal
+    session_name column), so the list is always consistent with the files
+    actually present on disk.
+    """
     _ensure_db_dir()
     results = []
     try:
@@ -268,6 +273,7 @@ def list_sessions() -> List[SessionConfig]:
     for fname in entries:
         if not fname.endswith(".db"):
             continue
+        stem = fname[:-3]  # strip .db → session name
         path = os.path.join(_DB_DIR, fname)
         if not os.path.isfile(path):
             continue
@@ -280,7 +286,9 @@ def list_sessions() -> List[SessionConfig]:
             conn.close()
             if row is not None:
                 s = _meta_to_session(row)
-                # The internal id is derived from the file for API compat
+                # Use filename stem as the canonical session name so the
+                # identifier always matches the actual file on disk.
+                s.name = stem
                 s.id = hash(path)  # stable int, not meaningful beyond API
                 results.append(s)
         except Exception:
@@ -293,9 +301,13 @@ def list_sessions() -> List[SessionConfig]:
 
 
 def load_session_by_name(name: str) -> Optional[SessionConfig]:
-    """Load a session's metadata by display name. Returns None if not found."""
+    """Load a session's metadata by filename stem. Returns None if not found."""
     _ensure_db_dir()
-    path = name_to_db_path(name)
+    # Use the filename stem directly — the API identifier IS the filename.
+    # If the name is already sanitized (which it is when passed from the API),
+    # just append .db. If it might have special chars, sanitize first.
+    clean_name = _sanitize_name(name) if not name.endswith(".db") else name[:-3]
+    path = name_to_db_path(clean_name)
     if not os.path.isfile(path):
         return None
     conn = sqlite3.connect(path)
@@ -307,6 +319,8 @@ def load_session_by_name(name: str) -> Optional[SessionConfig]:
         if row is None:
             return None
         s = _meta_to_session(row)
+        # Override with filename stem as canonical name
+        s.name = clean_name
         s.id = hash(path)
         return s
     finally:

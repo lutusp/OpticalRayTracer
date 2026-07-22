@@ -55,9 +55,7 @@ def _serialize_ray(rp) -> dict:
         "color": rp.color,
         # User-space values (dataclass fields are now user-space)
         "entry_y_user": round(rp.entry_y, 6) if math.isfinite(rp.entry_y) else 0.0,
-        "exit_y_user": round(rp.exit_y, 6) if math.isfinite(rp.exit_y) else 0.0,
         "entry_x_user": round(rp.entry_x, 6) if math.isfinite(rp.entry_x) else 0.0,
-        "exit_x_user": round(rp.exit_x, 6) if math.isfinite(rp.exit_x) else 0.0,
         "target_y_user": round(rp.target_y, 6) if math.isfinite(rp.target_y) else 0.0,
         "target_x_user": round(rp.target_x, 6) if math.isfinite(rp.target_x) else 0.0,
         "exit_x_user": rp._exit_x if hasattr(rp, '_exit_x') and math.isfinite(rp._exit_x) else rp.exit_x,

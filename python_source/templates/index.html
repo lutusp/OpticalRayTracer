@@ -517,7 +517,7 @@
                             </tr>
                         </thead>
                         <tbody id="target-body">
-                            <tr><td colspan="8" style="text-align:center;color:#888;">Run a trace to see results</td></tr>
+                            <tr><td colspan="9" style="text-align:center;color:#888;">Run a trace to see results</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -594,6 +594,7 @@
     // === localStorage keys ===
     const STORAGE_KEY = 'raytracer_state';
     const LAST_SESSION_KEY = 'raytracer_last_session';
+    const SESSION_NAME_KEY = 'raytracer_session_name';
 
     // Default values
     const DEFAULTS = {
@@ -1532,13 +1533,13 @@
 
     function drawRays(rays, highlightIndex) {
         if (highlightIndex !== undefined && highlightIndex >= 0 && highlightIndex < rays.length) {
-            // Draw all rays first
+            // Draw all non-highlighted rays first
             for (let i = 0; i < rays.length; i++) {
+                if (i === highlightIndex) continue;  // Skip highlighted ray for now
                 const ray = rays[i];
                 if (ray.path.length < 2) continue;
-                var col = i === highlightIndex ? '#ffff00' : 'rgb(0,200,0)';
-                ctx.strokeStyle = col;
-                ctx.lineWidth = i === highlightIndex ? 3 : 1.5;
+                ctx.strokeStyle = 'rgb(0,200,0)';
+                ctx.lineWidth = 1.5;
                 ctx.beginPath();
                 for (let j = 0; j < ray.path.length; j++) {
                     var pt = ray.path[j];
@@ -1546,16 +1547,28 @@
                 }
                 ctx.stroke();
             }
-            // TIR dots for ALL rays
-            for (const ray of rays) {
+            // Draw highlighted ray last (on top)
+            var hray = rays[highlightIndex];
+            if (hray && hray.path.length >= 2) {
+                ctx.strokeStyle = '#ffff00';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                for (let j = 0; j < hray.path.length; j++) {
+                    var pt = hray.path[j];
+                    if (j === 0) ctx.moveTo(pt[0], pt[1]); else ctx.lineTo(pt[0], pt[1]);
+                }
+                ctx.stroke();
+            }
+            // TIR dots for ALL rays (non-highlighted first, then highlighted)
+            for (let i = 0; i < rays.length; i++) {
+                const ray = rays[i];
                 if (ray.tir_point) {
                     const [tx, ty] = ray.tir_point;
-                    ctx.fillStyle = 'rgb(255,50,50)';
+                    ctx.fillStyle = i === highlightIndex ? '#ffff00' : 'rgb(255,50,50)';
                     ctx.beginPath(); ctx.arc(tx, ty, 3, 0, Math.PI * 2); ctx.fill();
                 }
             }
-            // Endpoint dot for highlighted ray
-            var hray = rays[highlightIndex];
+            // Endpoint dot for highlighted ray (drawn last)
             if (hray) {
                 ctx.fillStyle = 'rgb(255,50,50)';
                 ctx.beginPath();
@@ -1696,12 +1709,13 @@
 
         tabs.forEach((t, i) => {
             const label = result.lens_results[i]?.lens_name || `Lens ${i}`;
+            const isActive = (t === activeTab) ? ' active' : (i === 0 && activeTab === '') ? ' active' : '';
             const div = document.createElement('div');
-            div.className = `target-tab${i === 0 ? ' active' : ''}`;
+            div.className = `target-tab${isActive}`;
             div.dataset.tab = t;
             div.textContent = label;
             div.addEventListener('click', handleTabClick);
-            if (i === 0) activeTab = t;
+            if (i === 0 && activeTab === '') activeTab = t;
             targetTabs.appendChild(div);
         });
 
@@ -1731,13 +1745,14 @@ const rayIndices = buildRayIdxMap(result, idx);
         targetBody.innerHTML = rays.map((r, i) => {
             const fullIdx = rayIndices[i] != null ? rayIndices[i] : -1;
             const angle = r.target_angle !== undefined ? r.target_angle.toFixed(1) + '°' : '—';
+            const hint = 'Click a line to see a highlighted trace';
             if (elementType === 'sink') {
                 // Sink absorbs the ray — only Entry X/Y and Deflection Angle are meaningful
-                return `<tr data-ray="${fullIdx}"><td>${i+1}</td><td>${r.entry_x_user.toFixed(6)}</td><td>${r.entry_y_user.toFixed(6)}</td><td>—</td><td>—</td><td>—</td><td>—</td><td>${angle}</td></tr>`;
+                return `<tr data-ray="${fullIdx}" title="${hint}"><td>${i+1}</td><td>${r.entry_x_user.toFixed(6)}</td><td>${r.entry_y_user.toFixed(6)}</td><td>—</td><td>—</td><td>—</td><td>—</td><td>${angle}</td></tr>`;
             }
             const tx = r.stopped_by_tir ? '<span class="tooltip">TIR<span class="tooltip-text">Total Internal Reflection:<br>Ray reflected back instead of refracting out.</span></span>' : (r.target_x_user !== undefined && r.target_x_user !== null ? r.target_x_user.toFixed(6) : '—');
             const ty = r.stopped_by_tir ? '<span class="tooltip">TIR<span class="tooltip-text">Total Internal Reflection:<br>Ray reflected back instead of refracting out.</span></span>' : (r.target_y_user !== undefined && r.target_y_user !== null ? r.target_y_user.toFixed(6) : '—');
-            return `<tr data-ray="${fullIdx}"><td>${i+1}</td><td>${r.entry_x_user.toFixed(6)}</td><td>${r.entry_y_user.toFixed(6)}</td><td>${r.exit_x_user.toFixed(6)}</td><td>${r.exit_y_user.toFixed(6)}</td><td>${tx}</td><td>${ty}</td><td>${angle}</td></tr>`;
+            return `<tr data-ray="${fullIdx}" title="${hint}"><td>${i+1}</td><td>${r.entry_x_user.toFixed(6)}</td><td>${r.entry_y_user.toFixed(6)}</td><td>${r.exit_x_user.toFixed(6)}</td><td>${r.exit_y_user.toFixed(6)}</td><td>${tx}</td><td>${ty}</td><td>${angle}</td></tr>`;
         }).join('') || '<tr><td colspan="8" style="text-align:center;color:#888;">No rays passed through this element</td></tr>';
     }
 
@@ -1856,6 +1871,7 @@ const rayIndices = buildRayIdxMap(result, idx);
             document.getElementById('ray-angle').value = s.convergence_angle_deg ?? 0;
             document.getElementById('ray-tilt').value = s.tilt_angle_deg ?? 0;
             localStorage.setItem(LAST_SESSION_KEY, s.name);
+            localStorage.setItem(SESSION_NAME_KEY, s.name);
 
             if (s.lenses && s.lenses.length > 0) {
                 setLensConfigs(s.lenses);
@@ -1919,6 +1935,7 @@ const rayIndices = buildRayIdxMap(result, idx);
             showStatus(`Session saved as "${name}"`, 'success');
             editingSessionName = name;
             localStorage.setItem(LAST_SESSION_KEY, name);
+            localStorage.setItem(SESSION_NAME_KEY, name);
             await loadSessions();
         } catch(e) {
             showStatus('Error saving: ' + e.message, 'error');
@@ -1931,6 +1948,9 @@ const rayIndices = buildRayIdxMap(result, idx);
             if (!resp.ok) throw new Error('Delete failed');
             if (localStorage.getItem(LAST_SESSION_KEY) === name) {
                 localStorage.removeItem(LAST_SESSION_KEY);
+            }
+            if (localStorage.getItem(SESSION_NAME_KEY) === name) {
+                localStorage.removeItem(SESSION_NAME_KEY);
             }
             if (editingSessionName === name) {
                 editingSessionName = null;
@@ -2448,9 +2468,14 @@ const rayIndices = buildRayIdxMap(result, idx);
                 if (isDownload) {
                     // Save as PNG download
                     const link = document.createElement('a');
-                    const resolutionLabel = width >= 3840 ? '3840x2160' : '1920x1080';
-                    const filename = `Optical_Ray_Tracer_${resolutionLabel}_${exportIndex}.png`;
-                    exportIndex++;
+                    // Use the active session name; fall back to the input value
+                    let sessionName = editingSessionName
+                        || (document.getElementById('session-name').value || '').trim();
+                    if (!sessionName) sessionName = 'untitled';
+                    // Sanitize session name for use in a filename
+                    const safeSessionName = sessionName.replace(/[^a-zA-Z0-9_\-\.]/g, '_');
+                    const uuid = crypto.randomUUID().slice(0, 8);
+                    const filename = `${safeSessionName}_${uuid}.png`;
                     link.download = filename;
                     link.href = imgData;
                     link.click();
@@ -2525,10 +2550,16 @@ const rayIndices = buildRayIdxMap(result, idx);
         })();
         const localStorageHasLenses = tmpState && tmpState.lenses && tmpState.lenses.length > 0;
 
+        // 0a. Restore the active session name from localStorage (persists across refreshes).
+        const savedSessionName = localStorage.getItem(SESSION_NAME_KEY);
+        if (savedSessionName) {
+            document.getElementById('session-name').value = savedSessionName;
+        }
+
         // 1. Load the session list so it shows in the sidebar
         loadSessions();
 
-        // 2. Check if we should auto-load the last-used session.
+        // 2. Check if we should auto-load the last-used server session.
         // LAST_SESSION_KEY takes priority: when a server session was
         // explicitly loaded, always use it in full (lenses + params).
         const lastSessionName = localStorage.getItem(LAST_SESSION_KEY);
@@ -2539,6 +2570,7 @@ const rayIndices = buildRayIdxMap(result, idx);
                     const s = await resp.json();
                     editingSessionName = s.name;
                     document.getElementById('session-name').value = s.name;
+                    localStorage.setItem(SESSION_NAME_KEY, s.name);
                     document.getElementById('ray-count').value = s.ray_count;
                     document.getElementById('ray-center-y').value = s.ray_center_y_user !== undefined && s.ray_center_y_user !== null ? s.ray_center_y_user : 0;
                     document.getElementById('ray-height').value = s.ray_height_user !== undefined && s.ray_height_user !== null ? s.ray_height_user : 1.5;
@@ -2559,8 +2591,15 @@ const rayIndices = buildRayIdxMap(result, idx);
             } catch(e) { /* session gone -- fall through to defaults */ }
         }
 
-        // 3. No last session (or it was deleted) -- restore from localStorage
+        // 3. No last server session (or it was deleted) -- restore from localStorage
         loadState();
+
+        // 3a. If we restored a saved session name but no server session loaded,
+        // set editingSessionName so the session-name stays active.
+        if (savedSessionName) {
+            editingSessionName = savedSessionName;
+        }
+
         runTrace();
     }
 
