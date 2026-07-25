@@ -53,6 +53,8 @@ Saving a session preserves everything -- lens definitions, light-ray generator s
 
 This program comes with a number of example projects ("sessions"), listed in the sessions dialog. Of particular interest are two telescope designs (Newtonian and Cassegrain) and a workbench for tuning hyperbolic lenses. For people unfamiliar with lens design, the hyperbolic-lens session reveals why the only advantage of spherical lenses is how cheap they are.
 
+One more thing. Even though I used a lot of AI horsepower in creating this app (see below), the finished application uses no AI and does not require a GPU to function correctly.
+
 **Vibe Coding**
 
 As with most of my recent projects, this project greatly benefited from "Vibe coding," a slang expression referring to reliance on a code-adept LLM for code creation. My primary system is equipped with an RTX 4090 (24 GB VRAM) in a system with 96GB of RAM.
@@ -63,4 +65,4 @@ This may not be a fast-breaking story, but I recently dropped Ollama in favor of
 
 My daily agent is Claude Code. Although debates rage about different coding agents, I haven't found any others that I can get comfortable with. This is not a meaningful comparison -- maybe I should give other agents a better chance to show what they can do.
 
-One more thing. I've included the Claude Code configuration/archive files in this repository, so others can make changes without having to start from zero with Claude Code.
+I've included the Claude Code configuration/archive files in this repository, so others can make changes without having to start from zero with Claude Code.
